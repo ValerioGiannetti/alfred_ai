@@ -11,6 +11,7 @@ niente output intermedi), tagliata a HISTORY_KEPT messaggi.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -43,7 +44,7 @@ class State(TypedDict, total=False):
     results: Annotated[list[dict], collect]
 
 
-def build_graph(brain: Brain, registry, history_kept: int = 60, checkpointer=None):
+def build_graph(brain: Brain, registry, history_kept: int = 60, checkpointer=None, expert_timeout: float = 300):
     async def route(state: State) -> dict:
         try:
             r = await brain.route(state["messages"], state.get("ctx", ""))
@@ -69,7 +70,15 @@ def build_graph(brain: Brain, registry, history_kept: int = 60, checkpointer=Non
         if skill.domain and (payload.get("domain_ctx") or {}).get(skill.domain):
             ctx += "\n\n" + payload["domain_ctx"][skill.domain]
         try:
-            res = await brain.run_expert(name, a.get("task", ""), payload["messages"], ctx)
+            res = await asyncio.wait_for(brain.run_expert(name, a.get("task", ""), payload["messages"], ctx),
+                                         timeout=expert_timeout)
+        except TimeoutError:
+            log.warning("Esperto %s fermato dopo %.0f s", name, expert_timeout)
+            res = ExpertResult(name=name, label=skill.label, domain=skill.domain,
+                               message=f"La parte di {skill.label.lower()} ci stava mettendo troppo (oltre "
+                                       f"{expert_timeout / 60:.0f} minuti) e l'ho fermata. Quello che era già "
+                                       "salvato nel progetto resta. Riprova chiedendo una cosa alla volta.",
+                               error="Timeout")
         except Exception as e:
             log.exception("Esperto %s fallito", name)
             res = ExpertResult(name=name, label=skill.label, domain=skill.domain,

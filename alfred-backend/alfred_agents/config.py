@@ -21,6 +21,8 @@ class Settings:
     # Modello per gli esperti (testi e piani) e modello per le decisioni veloci (router, estrazione memoria).
     model: str = field(default_factory=lambda: os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"))
     # modello di riserva quando il principale sbaglia ripetutamente le chiamate ai tool (vuoto = nessuno)
+    # tempo massimo di un esperto per un turno (secondi): oltre, si ferma e lo dice
+    expert_timeout: float = field(default_factory=lambda: float(os.getenv("EXPERT_TIMEOUT", "300")))
     tool_fallback_model: str = field(default_factory=lambda: os.getenv("GROQ_TOOL_FALLBACK_MODEL", "").strip())
     fast_model: str = field(default_factory=lambda: os.getenv("GROQ_FAST_MODEL") or os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"))
     # Parametri di ragionamento: per default dal profilo del modello (model_profiles.py), così si cambia

@@ -356,6 +356,23 @@ def _json_block(text: str) -> str:
 # Implementazione con Groq
 # ---------------------------------------------------------------------------
 
+class _Robust:
+    """Output strutturato via function calling, con ripiego su json_schema se la chiamata esce malformata."""
+
+    def __init__(self, primary, formatter: StructuredFormatter, model):
+        self.primary, self.formatter, self.model = primary, formatter, model
+
+    async def ainvoke(self, msgs):
+        try:
+            return await self.primary.ainvoke(msgs)
+        except Exception as e:  # noqa: BLE001
+            if "tool_use_failed" not in str(e):
+                raise
+            log.info("%s: chiamata di funzione malformata, ripiego su json_schema (%s)", self.model.__name__,
+                     str(e)[:160])
+            return await self.formatter.parse(self.model, list(msgs))
+
+
 class GroqBrain:
     def __init__(self, settings, registry, tools: dict[str, list]):
         from langchain.agents import create_agent
@@ -379,8 +396,13 @@ class GroqBrain:
         # nomi degli esperti elencati nello schema; refusi ed etichette li corregge route_model, i nomi
         # irriconoscibili li scarta route() (con un secondo tentativo se non resta nessun esperto)
         self.route_model = route_model(list(registry.experts), {n: sk.label for n, sk in registry.experts.items()})
-        self.router = self.fast.with_structured_output(self.route_model)
-        self.learner = self.fast.with_structured_output(Learned)
+        # output strutturato con una chiamata di funzione; se il modello la sbaglia (Qwen su Groq: nome della
+        # funzione in minuscolo, XML rotto → "tool_use_failed") ripiega su json_schema, senza tool
+        from model_profiles import profile_for
+        fast_fmt = StructuredFormatter(settings, llm=self.fast)
+        fast_fmt.strict = profile_for(settings.fast_model).strict_json
+        self.router = _Robust(self.fast.with_structured_output(self.route_model), fast_fmt, self.route_model)
+        self.learner = _Robust(self.fast.with_structured_output(Learned), fast_fmt, Learned)
         # Gli esperti lavorano con i loro tool e scrivono la risposta in testo. Per nutrizione e allenamento
         # la risposta viene poi convertita in ExpertOut da un "formatter" con output strutturato (json_schema,
         # strict se il modello lo supporta): niente piani enormi dentro una chiamata di funzione, che con

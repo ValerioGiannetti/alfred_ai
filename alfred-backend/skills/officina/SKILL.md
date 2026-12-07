@@ -69,6 +69,19 @@ Una rete = un insieme di pin collegati insieme; `name` è il nome del segnale. A
  "materials": [{"part": "Paralume", "material": "PETG lucido", "color": "body"}],
  "features": ["Si accende quando rileva qualcuno (sensore radar)"]}
 ```
+**Bracciali e fasce da polso a capsula** (senza schermo, tipo fascia per battito e sonno): non disegnare le forme, usa il modello `"template": "bracciale"` e dai solo misure e scelte. Il server disegna 4 viste (al polso, fronte, profilo, retro) e **controlla che i componenti ci stiano**: se lo spessore non basta te lo dice con i numeri, e allora aumenti lo spessore o scegli componenti più sottili, senza mai scrivere che "sporge ma è accettabile".
+```json
+{"template": "bracciale", "title": "…", "tagline": "…",
+ "pod": {"length": 40, "width": 22, "thickness": 10.5, "radius": 8, "hidden": true},
+ "strap": {"width": 26, "material": "tessuto", "clasp": "passante"},
+ "sensors": {"led": 2, "photodiode": 2}, "charging": "pogo", "status_led": true, "logo": "",
+ "stack": [{"part": "MAX30102", "mm": 1.6}, {"part": "PCB", "mm": 0.8},
+           {"part": "XIAO nRF52840", "mm": 2.0, "w": 21, "l": 17.5},
+           {"part": "LiPo 401730", "mm": 4.0, "w": 17, "l": 30}],
+ "colorways": [...], "materials": [...], "features": [...], "notes": [...]}
+```
+`pod` = capsula in mm (length lungo il cinturino); `hidden: true` (predefinito) = l'elettronica sta **dentro una tasca del cinturino** e da fuori si vede solo il tessuto, con la finestra dei sensori sotto: è lo stile delle fasce senza schermo. `hidden: false` solo se l'utente vuole la capsula a vista. Con la capsula nascosta il cinturino deve essere almeno 1 mm più largo della capsula; `strap.material`: tessuto, silicone, pelle, metallo; `clasp`: passante, fibbia, velcro, magnetica; `charging`: pogo, usb-c, induzione; `stack` = i componenti **uno sopra l'altro** con lo spessore vero dalla scheda tecnica (w, l = impronta in mm, facoltativa ma consigliata per batteria e scheda). Pareti predefinite: sopra 1,0, sotto 0,8, lati 1,2 mm (`walls`). Per un bracciale davvero sottile: niente GPS (posizione dal telefono), batteria piatta (3-4 mm), modulo radio senza connettori.
+
 Gli esempi mostrano **solo il formato**: non copiarne forme, proporzioni, colori o nomi. Ogni prodotto si disegna da zero, partendo dai componenti scelti e da come si usa.
 
 **Cambiare il design** ("più sottile", "più elegante", "come il prodotto X"): non ritoccare i colori del disegno vecchio. `project_drawing_read`, poi ripensa forme e proporzioni: se chiede più sottile, lo spessore nel Profilo e nella vista quotata scende davvero (e verifica che i componenti ci stiano ancora: se non ci stanno, proponi cosa togliere o sostituire, es. GPS nel telefono invece che nel bracciale, batteria più piatta). Salva con lo stesso titolo (nuova versione) e aggiorna anche la vista quotata e i componenti se cambiano. Se l'utente indica un prodotto esistente come riferimento, cercalo (`web_search`) e riprendine la **tipologia** e le caratteristiche (senza schermo, capsula nel cinturino di tessuto, spessore, autonomia), ma il disegno, il nome e il logo sono originali: niente marchi o forme identiche di altri.

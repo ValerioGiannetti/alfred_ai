@@ -61,3 +61,17 @@ def test_gives_up_with_last_error():
     steady["qwen"] = Agent([ERR, ERR])
     with pytest.raises(Exception, match="tool_use_failed"):
         asyncio.run(b._invoke_agent(Agent([ERR]), ["msg"], "officina"))
+
+
+def test_structured_output_falls_back_to_json_schema():
+    from alfred_agents.brain import Learned, _Robust
+
+    class Fmt:
+        async def parse(self, model, msgs):
+            return model(memories=[])
+
+    r = _Robust(Agent([ERR]), Fmt(), Learned)
+    assert asyncio.run(r.ainvoke(["prompt"])) == Learned(memories=[])
+    r = _Robust(Agent([ValueError("x")]), Fmt(), Learned)
+    with pytest.raises(ValueError):
+        asyncio.run(r.ainvoke(["prompt"]))

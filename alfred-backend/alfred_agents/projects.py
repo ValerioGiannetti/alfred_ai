@@ -48,12 +48,23 @@ CREATE TABLE IF NOT EXISTS project_drawings (
 """
 
 
+def _geometry(spec) -> list:
+    """Le forme di un disegno senza colori e finiture: serve a capire se un "nuovo design" è davvero nuovo."""
+    if isinstance(spec, dict) and spec.get("template"):   # bracciale a capsula: contano misure e scelte
+        return [spec.get(k) for k in ("template", "pod", "strap", "sensors", "charging", "wrist")]
+    keep = ("type", "x", "y", "w", "h", "r", "cx", "cy", "d", "rx", "ry", "points", "x1", "y1", "x2", "y2")
+    views = spec.get("views") if isinstance(spec, dict) else None
+    return [[{k: s.get(k) for k in keep if k in s} for s in (v.get("shapes") or []) if isinstance(s, dict)]
+            for v in (views or []) if isinstance(v, dict)]
+
+
 def _now() -> int:
     return int(time.time() * 1000)
 
 
 class Projects:
     def __init__(self, db, files=None):
+        self.last_unchanged = False
         self.db = db
         self.files = files     # ProjectFiles (project_files.py): copia di ogni progetto come cartella sul server
 
@@ -122,7 +133,7 @@ class Projects:
         p["notes"] = [dict(zip(("id", "kind", "title", "body", "lang", "updated", "filename"), r))
                       for r in await c.fetchall()]
         c = await self.db.execute("SELECT id, kind, title, spec, svg, updated FROM project_drawings "
-                                  "WHERE project_id=? ORDER BY id", (p["id"],))
+                                  "WHERE project_id=? ORDER BY updated DESC, id DESC", (p["id"],))
         p["drawings"] = [dict(zip(("id", "kind", "title", "spec", "svg", "updated"), r)) for r in await c.fetchall()]
         p["cost"] = round(sum((x["price"] or 0) * (x["qty"] or 1) for x in p["parts"]), 2)
         p["to_buy"] = round(sum((x["price"] or 0) * (x["qty"] or 1) for x in p["parts"] if x["status"] != "preso"), 2)
@@ -286,6 +297,23 @@ class Projects:
                                       (pid, title))
             row = await c.fetchone()
             drawing_id = row[0] if row else None
+        if drawing_id is None and kind == "prodotto":
+            # un prodotto ha un solo design: un nuovo design (anche con un altro titolo) sostituisce il vecchio;
+            # le varianti di colore stanno dentro (colorways)
+            c = await self.db.execute("SELECT id FROM project_drawings WHERE project_id=? AND kind='prodotto' "
+                                      "ORDER BY updated DESC LIMIT 1", (pid,))
+            row = await c.fetchone()
+            drawing_id = row[0] if row else None
+        self.last_unchanged = False
+        if drawing_id is not None:
+            c = await self.db.execute("SELECT spec FROM project_drawings WHERE id=? AND project_id=?",
+                                      (drawing_id, pid))
+            row = await c.fetchone()
+            if row:
+                try:
+                    self.last_unchanged = _geometry(json.loads(row[0])) == _geometry(spec)
+                except ValueError:
+                    pass
         did = None
         if drawing_id is not None:
             cur = await self.db.execute("UPDATE project_drawings SET kind=?, title=?, spec=?, svg=?, updated=? "
@@ -633,7 +661,11 @@ async def project_drawing_save(project_id: int, kind: str, title: str, spec, dra
         d = next((x for x in p["drawings"] if x["id"] == did), None) if p else None
         if p and d:
             where = f" File sul server: progetti/{_projects.files.relpath(uid, p, drawing_path(d))}"
-    return f"Disegno salvato (drawing_id={did}): si vede nell'app, nella scheda del progetto.{where}"
+    warn = ""
+    if getattr(_projects, "last_unchanged", False):
+        warn = ("\nATTENZIONE: forme e misure sono IDENTICHE alla versione precedente (sono cambiati solo colori o "
+                "testi). Se l'utente ha chiesto un design diverso, ripensa forme e proporzioni e salva di nuovo.")
+    return f"Disegno salvato (drawing_id={did}): si vede nell'app, nella scheda del progetto.{where}{warn}"
 
 
 @tool

@@ -200,7 +200,8 @@ async def build_services():
         if settings.router_local != "off" and brain.local_router.model is None:
             log.info("Router locale: nessun modello in %s (si crea con scripts/train_router.py); "
                      "intanto registro le decisioni", settings.router_model_path)
-        graph = build_graph(brain, registry, settings.history_kept, checkpointer=saver)
+        graph = build_graph(brain, registry, settings.history_kept, checkpointer=saver,
+                            expert_timeout=settings.expert_timeout)
         log.info("Alfred pronto · %s · %s", describe("esperti", settings.model), describe("router", settings.fast_model))
         log.info("Ragionamento: esperti format=%s effort=%s · router effort=%s",
                  settings.reasoning_format, settings.reasoning_effort, settings.fast_reasoning_effort)
