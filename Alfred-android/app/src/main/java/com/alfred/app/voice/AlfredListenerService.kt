@@ -1,0 +1,722 @@
+package com.alfred.app.voice
+
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.ServiceCompat
+import com.alfred.app.container
+import com.alfred.app.data.AppSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import org.vosk.Recognizer
+import org.vosk.android.RecognitionListener
+import org.vosk.android.SpeechService
+
+/**
+ * Servizio in foreground (tipo "microphone") sempre in ascolto.
+ *
+ *   WAKE    -> modello INGLESE con grammatica ["alfred","[unk]"] + SpeakerModel.
+ *              Si attiva SOLO se l'enunciato è esattamente "alfred" (nient'altro prima/dopo),
+ *              con confidenza >= soglia, durata plausibile e, se attiva, voce = impronta registrata.
+ *   COMMAND -> modello ITALIANO a vocabolario completo + SpeakerModel: trascrive fino al silenzio,
+ *              ricontrolla la voce e invia chat.message (source = "voice"), poi torna in WAKE.
+ *   ENROLL  -> come WAKE, ma raccoglie gli x-vector di N pronunce di "alfred" e crea l'impronta.
+ *   SPEAKING-> microfono in pausa mentre il TTS legge la risposta.
+ */
+class AlfredListenerService : Service(), RecognitionListener {
+
+    private enum class Mode { WAKE, COMMAND, ENROLL, TEST }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var models: VoskModels? = null
+    private var recognizer: Recognizer? = null
+    private var speechService: SpeechService? = null
+    private var mode = Mode.WAKE
+    private var settings = AppSettings()
+    private var pendingAction: String? = null
+    /** true solo quando il recognizer del comando è davvero partito (scarta risultati "stale"). */
+    private var commandListening = false
+    private var commandTimeout: Job? = null
+    private var enrollTimeout: Job? = null
+    private val phraseSamples = mutableListOf<SpeakerVerifier.Embedding>()
+    private val wakeSamples = mutableListOf<SpeakerVerifier.Embedding>()
+    private val verifySamples = mutableListOf<SpeakerVerifier.Embedding>()
+    /** Frase corrente: Vosk la spezza alle pause, i segmenti si uniscono qui. */
+    private var phraseBuffer: SpeakerVerifier.Embedding? = null
+    private var phraseWords = 0
+    private var testTimeout: Job? = null
+    /** Id della frase di saluto in corso: alla fine si apre il microfono. */
+    private var pendingGreetingId: String? = null
+    private var greetingFallback: Job? = null
+    private var enrollStage = EnrollStage.PHRASES
+    private var enrollAcceptFrom = 0L
+    private var tts: AlfredTts? = null
+    private var tone: ToneGenerator? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70) }.getOrNull()
+        tts = AlfredTts(
+            this,
+            onSpeaking = { speaking -> mainHandler.post { onTtsSpeaking(speaking) } },
+            onUtteranceDone = { id -> mainHandler.post { if (id == pendingGreetingId) onGreetingDone() } },
+        )
+
+        scope.launch {
+            container.settings.settings.collect {
+                settings = it
+                tts?.configure(it.ttsVoice, it.ttsRate, it.ttsPitch)
+                // Ascolto disattivato (dalle Impostazioni, dalla top bar o altrove): se il servizio sta solo
+                // aspettando "Alfred" si spegne da solo, senza dipendere dall'app aperta.
+                if (!it.alwaysListening && mode == Mode.WAKE && speechService != null) {
+                    Log.i(TAG, "Ascolto sempre attivo disattivato: arresto il servizio")
+                    stopSelf()
+                }
+            }
+        }
+        scope.launch {
+            container.repository.voiceReplies.collect { reply ->
+                if (settings.ttsEnabled) tts?.speak(reply)
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        if (action == ACTION_STOP) {
+            scope.launch { container.settings.setAlwaysListening(false) }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (action == ACTION_TEST_STOP) {
+            if (mode == Mode.TEST) endTest() else if (models == null) stopSelf()
+            return START_NOT_STICKY
+        }
+        if (action == ACTION_ENROLL_CANCEL) {
+            if (mode == Mode.ENROLL) endEnrollment(saved = false) else if (models == null) stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (!ListenerController.hasMicPermission(this) || !goForeground()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (models == null) {
+            pendingAction = action
+            loadModelsAndStart()
+        } else {
+            dispatch(action)
+        }
+        return START_STICKY
+    }
+
+    private fun dispatch(action: String?) {
+        when (action) {
+            ACTION_PTT -> startCommand()
+            ACTION_ENROLL -> startEnrollment()
+            ACTION_TEST -> startTest()
+            else -> if (speechService == null) startWake()
+        }
+    }
+
+    private fun goForeground(): Boolean = try {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        ServiceCompat.startForeground(
+            this, Notifications.LISTEN_ID,
+            Notifications.listening(this, "Avvio in corso…"), type,
+        )
+        true
+    } catch (e: Exception) {
+        // Android 14+: un FGS microfono non può partire dal background (es. riavvio sticky).
+        Log.w(TAG, "Impossibile avviare il foreground service", e)
+        false
+    }
+
+    private fun loadModelsAndStart() {
+        publish(ListenState.LOADING, "Caricamento modelli vocali…")
+        scope.launch {
+            try {
+                settings = container.settings.settings.first()
+                models = VoskModelHolder.get(this@AlfredListenerService)
+                val action = pendingAction
+                pendingAction = null
+                dispatch(action)
+            } catch (e: Exception) {
+                Log.e(TAG, "Modelli Vosk non disponibili", e)
+                publish(ListenState.ERROR, "Modelli vocali mancanti: vedi README")
+                ListenerStateBus.setEnroll(null)
+            }
+        }
+    }
+
+    // ---------------- Modalità ----------------
+
+    private fun newWakeRecognizer(m: VoskModels): Recognizer =
+        Recognizer(m.wake, SAMPLE_RATE, WAKE_GRAMMAR).apply {
+            setWords(true)
+            m.speaker?.let { setSpeakerModel(it) }
+        }
+
+    private fun startWake() {
+        val m = models ?: return
+        commandTimeout?.cancel()
+        mode = Mode.WAKE
+        try {
+            startRecognition(newWakeRecognizer(m))
+            publish(
+                ListenState.WAKE,
+                if (m.wakeIsEnglish) "In ascolto: di' \"Alfred\""
+                else "Attenzione: manca model-en, \"Alfred\" potrebbe non essere riconosciuto",
+            )
+        } catch (e: Exception) {
+            fail(e)
+        }
+    }
+
+    /**
+     * Passa all'ascolto del comando.
+     * Con `greet`: Alfred dice "Ciao <nome>, come posso aiutarti?" e il microfono si apre solo quando
+     * ha finito di parlare (così non registra la propria voce). Senza saluto: beep e via.
+     */
+    private fun startCommand(greet: Boolean = false) {
+        models ?: return
+        mode = Mode.COMMAND
+        commandListening = false
+        commandTimeout?.cancel()
+        ListenerStateBus.setPartial("")
+        stopRecognition()
+        publish(ListenState.COMMAND, "Ti ascolto…")
+
+        val greetingText = AlfredTts.greeting(settings.userName)
+        val id = if (greet && settings.greetingEnabled) tts?.speak(greetingText, flush = true) else null
+        if (id != null) {
+            pendingGreetingId = id
+            // se il TTS non notifica la fine (motore bloccato), apri comunque il microfono
+            greetingFallback?.cancel()
+            greetingFallback = scope.launch {
+                delay(GREETING_MAX_MS)
+                if (pendingGreetingId == id) onGreetingDone()
+            }
+        } else {
+            beep(ToneGenerator.TONE_PROP_ACK)
+            mainHandler.postDelayed({ beginCommandRecognition() }, 180) // per non registrare il beep
+        }
+    }
+
+    private fun onGreetingDone() {
+        pendingGreetingId = null
+        greetingFallback?.cancel()
+        // breve pausa: l'altoparlante si spegne del tutto prima di aprire il microfono
+        mainHandler.postDelayed({ beginCommandRecognition() }, 150)
+    }
+
+    private fun beginCommandRecognition() {
+        val m = models ?: return
+        if (mode != Mode.COMMAND || commandListening) return
+        try {
+            val rec = Recognizer(m.command, SAMPLE_RATE).apply { m.speaker?.let { setSpeakerModel(it) } }
+            startRecognition(rec)
+            commandListening = true
+            publish(ListenState.COMMAND, "Ti ascolto…")
+            // il tempo per parlare parte da qui, non dall'inizio del saluto
+            commandTimeout?.cancel()
+            commandTimeout = scope.launch {
+                delay(COMMAND_TIMEOUT_MS)
+                if (mode == Mode.COMMAND) finishCommand(null)
+            }
+        } catch (e: Exception) {
+            fail(e)
+        }
+    }
+
+    private fun finishCommand(text: String?) {
+        commandTimeout?.cancel()
+        pendingGreetingId = null
+        greetingFallback?.cancel()
+        commandListening = false
+        ListenerStateBus.setPartial("")
+        if (!text.isNullOrBlank()) {
+            // App bloccata con PIN: la voce non deve aggirare il blocco. Si accettano comandi solo
+            // se la verifica della tua voce è attiva (altrimenti chiunque potrebbe parlare ad Alfred).
+            if (container.appLock.isLocked && !settings.verifyActive) {
+                tts?.speak("Per sicurezza sblocca prima l'app, oppure attiva il riconoscimento della tua voce.", flush = true)
+                Notifications.update(this, "Comando ignorato: app bloccata")
+            } else {
+                container.repository.sendChat(text, source = "voice")
+            }
+        }
+        resumeOrStop()
+    }
+
+    private fun resumeOrStop() {
+        if (settings.alwaysListening) startWake() else stopSelf()
+    }
+
+    // ---------------- Registrazione impronta vocale ----------------
+    //
+    // Fase 1 (PHRASES): leggi ENROLL_PHRASES frasi lunghe (≥2,5 s di voce ciascuna) col modello
+    //   italiano a vocabolario completo → impronta principale, indipendente dal testo.
+    // Fase 2 (WAKE_WORD): ripeti "Alfred" ENROLL_WAKE volte col recognizer della wake word
+    //   → impronta corta per il primo filtro sull'attivazione.
+
+    private fun progress(message: String, finished: Boolean = false) = EnrollProgress(
+        done = phraseSamples.size + verifySamples.size + wakeSamples.size,
+        total = ENROLL_PHRASES + ENROLL_VERIFY + ENROLL_WAKE,
+        message = message,
+        finished = finished,
+        stage = enrollStage,
+        phrase = when {
+            finished -> null
+            enrollStage == EnrollStage.PHRASES -> ENROLL_TEXTS[phraseSamples.size % ENROLL_TEXTS.size]
+            enrollStage == EnrollStage.VERIFY -> VERIFY_TEXTS[verifySamples.size % VERIFY_TEXTS.size]
+            else -> null
+        },
+        phraseSeconds = (phraseBuffer?.frames ?: 0) / 100f,
+    )
+
+    private fun startEnrollment() {
+        val m = models ?: return
+        if (m.speaker == null) {
+            ListenerStateBus.setEnroll(
+                EnrollProgress(0, ENROLL_PHRASES + ENROLL_VERIFY + ENROLL_WAKE,
+                    "Manca il modello del parlante (model-spk): vedi README", finished = true)
+            )
+            resumeOrStop()
+            return
+        }
+        commandTimeout?.cancel()
+        mode = Mode.ENROLL
+        enrollStage = EnrollStage.PHRASES
+        phraseSamples.clear()
+        wakeSamples.clear()
+        verifySamples.clear()
+        phraseBuffer = null
+        phraseWords = 0
+        try {
+            startEnrollRecognizer(
+                Recognizer(m.command, SAMPLE_RATE).apply { setSpeakerModel(m.speaker) }
+            )
+            publish(ListenState.ENROLLING, "Registrazione voce: leggi le frasi")
+            ListenerStateBus.setEnroll(progress("Leggi ad alta voce, senza fermarti:"))
+            enrollTimeout?.cancel()
+            enrollTimeout = scope.launch {
+                delay(ENROLL_TIMEOUT_MS)
+                if (mode == Mode.ENROLL) endEnrollment(saved = false, message = "Tempo scaduto, riprova")
+            }
+        } catch (e: Exception) {
+            fail(e)
+        }
+    }
+
+    /** Avvia un recognizer di registrazione ignorando i risultati "stale" del precedente. */
+    private fun startEnrollRecognizer(rec: Recognizer) {
+        startRecognition(rec)
+        enrollAcceptFrom = SystemClock.elapsedRealtime() + STALE_RESULT_MS
+    }
+
+    private fun onEnrollResult(json: JSONObject) {
+        if (SystemClock.elapsedRealtime() < enrollAcceptFrom) return
+        val text = json.optString("text").replace("[unk]", "").trim()
+        if (text.isEmpty()) return
+        val emb = SpeakerVerifier.extract(json)
+        when (enrollStage) {
+            EnrollStage.PHRASES -> onEnrollPhrase(text, emb)
+            EnrollStage.VERIFY -> onEnrollVerify(emb)
+            EnrollStage.WAKE_WORD -> onEnrollWake(json, emb)
+        }
+    }
+
+    private fun onEnrollPhrase(text: String, emb: SpeakerVerifier.Embedding?) {
+        if (emb == null || emb.frames <= 0) return
+        // Vosk chiude il risultato a ogni pausa: i segmenti della stessa frase si sommano
+        phraseBuffer = SpeakerVerifier.merge(phraseBuffer, emb)
+        phraseWords += text.split(' ').count { it.isNotBlank() }
+        val buf = phraseBuffer!!
+        if (buf.frames < SpeakerVerifier.MIN_PHRASE_FRAMES || phraseWords < 4) {
+            ListenerStateBus.setEnroll(progress("Continua a leggere…"))
+            return
+        }
+        phraseSamples += buf
+        phraseBuffer = null
+        phraseWords = 0
+        beep(ToneGenerator.TONE_PROP_BEEP)
+        if (phraseSamples.size < ENROLL_PHRASES) {
+            ListenerStateBus.setEnroll(progress("Bene! Ora questa:"))
+            return
+        }
+        // Fase 2: comandi brevi di verifica, con lo stesso recognizer (servono per tarare la soglia)
+        enrollStage = EnrollStage.VERIFY
+        enrollAcceptFrom = SystemClock.elapsedRealtime() + STALE_RESULT_MS
+        ListenerStateBus.setEnroll(progress("Ora 3 comandi brevi, come li diresti ad Alfred:"))
+    }
+
+    private fun onEnrollVerify(emb: SpeakerVerifier.Embedding?) {
+        if (emb == null || emb.frames < SpeakerVerifier.MIN_COMMAND_FRAMES) {
+            ListenerStateBus.setEnroll(progress("Un po' più lentamente, frase intera:"))
+            return
+        }
+        verifySamples += emb
+        beep(ToneGenerator.TONE_PROP_BEEP)
+        if (verifySamples.size < ENROLL_VERIFY) {
+            ListenerStateBus.setEnroll(progress("Bene! Ancora:"))
+            return
+        }
+        // Fase 3: "Alfred"
+        val m = models ?: return
+        enrollStage = EnrollStage.WAKE_WORD
+        try {
+            startEnrollRecognizer(newWakeRecognizer(m))
+            ListenerStateBus.setEnroll(progress("Ultimo passo: di' \"Alfred\" da solo, con una pausa ogni volta"))
+        } catch (e: Exception) {
+            fail(e)
+        }
+    }
+
+    private fun onEnrollWake(json: JSONObject, emb: SpeakerVerifier.Embedding?) {
+        val word = json.optJSONArray("result")?.singleWordOrNull()
+        val ok = word != null && word.optString("word") == WAKE_WORD &&
+            word.optDouble("conf", 0.0) >= ENROLL_MIN_CONF &&
+            emb != null && emb.frames >= SpeakerVerifier.MIN_FRAMES
+        if (!ok || emb == null) {
+            ListenerStateBus.setEnroll(progress("Non ho capito bene: ripeti solo \"Alfred\""))
+            return
+        }
+        wakeSamples += emb
+        beep(ToneGenerator.TONE_PROP_BEEP)
+        if (wakeSamples.size >= ENROLL_WAKE) {
+            endEnrollment(saved = true)
+        } else {
+            ListenerStateBus.setEnroll(progress("Bene! Ancora ${ENROLL_WAKE - wakeSamples.size}…"))
+        }
+    }
+
+    private fun endEnrollment(saved: Boolean, message: String? = null) {
+        enrollTimeout?.cancel()
+        stopRecognition()
+        if (saved) {
+            val cal = SpeakerVerifier.buildProfile(phraseSamples.toList(), verifySamples.toList(), wakeSamples.toList())
+            val profile = cal.profile
+            scope.launch { container.settings.saveVoiceProfile(profile) }
+            val qualityMsg = when (profile.quality) {
+                "good" -> "Registrazione buona."
+                "fair" -> "Registrazione discreta: se ti respinge spesso, rifalla in un ambiente più silenzioso."
+                "poor" -> "Registrazione rumorosa: ti consiglio di rifarla in silenzio, a 30-50 cm dal telefono."
+                else -> ""
+            }
+            ListenerStateBus.setEnroll(
+                progress(
+                    "Voce registrata ✓ $qualityMsg\n${"%.0f".format(profile.phraseSeconds)} s di voce · " +
+                        "soglie: comandi ${"%.2f".format(profile.phraseThreshold)}, " +
+                        "\"Alfred\" ${"%.2f".format(profile.calibratedThreshold)}\n" +
+                        "Ora usa \"Prova il riconoscimento\" per verificarla.",
+                    finished = true,
+                )
+            )
+        } else {
+            ListenerStateBus.setEnroll(message?.let { progress(it, finished = true) })
+        }
+        phraseSamples.clear()
+        wakeSamples.clear()
+        verifySamples.clear()
+        phraseBuffer = null
+        phraseWords = 0
+        mode = Mode.WAKE
+        resumeOrStop()
+    }
+
+    // ---------------- Prova del riconoscimento (non esegue comandi) ----------------
+
+    private fun startTest() {
+        val m = models ?: return
+        if (m.speaker == null || settings.voiceProfile == null) {
+            ListenerStateBus.setCheck(VoiceCheck(0f, null, accepted = false,
+                reason = if (m.speaker == null) "modello del parlante mancante" else "registra prima la tua voce"))
+            resumeOrStop()
+            return
+        }
+        commandTimeout?.cancel()
+        mode = Mode.TEST
+        try {
+            startRecognition(Recognizer(m.command, SAMPLE_RATE).apply { setSpeakerModel(m.speaker) })
+            enrollAcceptFrom = SystemClock.elapsedRealtime() + STALE_RESULT_MS
+            publish(ListenState.TESTING, "Prova: parla normalmente")
+            testTimeout?.cancel()
+            testTimeout = scope.launch { delay(TEST_TIMEOUT_MS); if (mode == Mode.TEST) endTest() }
+        } catch (e: Exception) {
+            fail(e)
+        }
+    }
+
+    private fun onTestResult(json: JSONObject) {
+        if (SystemClock.elapsedRealtime() < enrollAcceptFrom) return
+        val text = json.optString("text").replace("[unk]", "").trim()
+        if (text.isEmpty()) return
+        val profile = settings.voiceProfile ?: return
+        val emb = SpeakerVerifier.extract(json)
+        val check = when {
+            emb == null -> VoiceCheck(0f, null, false, "nessuna impronta: controlla model-spk")
+            emb.frames < SpeakerVerifier.MIN_COMMAND_FRAMES ->
+                VoiceCheck(1f, SpeakerVerifier.scoreCommand(emb, profile), false, "frase troppo breve: parla per almeno 1 secondo")
+            else -> {
+                val score = SpeakerVerifier.scoreCommand(emb, profile)
+                val ok = score >= settings.commandSpeakerThreshold
+                VoiceCheck(1f, score, ok, if (ok) "prova: riconosciuto" else "prova: voce non riconosciuta")
+            }
+        }
+        ListenerStateBus.setCheck(check)
+    }
+
+    private fun endTest() {
+        testTimeout?.cancel()
+        stopRecognition()
+        mode = Mode.WAKE
+        resumeOrStop()
+    }
+
+    // ---------------- Riconoscimento ----------------
+
+    private fun startRecognition(rec: Recognizer) {
+        stopRecognition()
+        recognizer = rec
+        speechService = SpeechService(rec, SAMPLE_RATE).also { it.startListening(this) }
+    }
+
+    private fun stopRecognition() {
+        speechService?.let {
+            it.stop()
+            it.shutdown()
+        }
+        speechService = null
+        recognizer?.close()
+        recognizer = null
+    }
+
+    private fun onTtsSpeaking(speaking: Boolean) {
+        speechService?.setPause(speaking)
+        if (speaking) {
+            publish(ListenState.SPEAKING, "Alfred sta parlando…")
+        } else if (mode == Mode.WAKE && speechService != null) {
+            publish(ListenState.WAKE, "In ascolto: di' \"Alfred\"")
+        }
+    }
+
+    // ---------------- RecognitionListener (callback sul main thread) ----------------
+
+    override fun onPartialResult(hypothesis: String?) {
+        if (mode != Mode.COMMAND || !commandListening || hypothesis == null) return
+        val partial = runCatching { JSONObject(hypothesis).optString("partial") }.getOrDefault("")
+        ListenerStateBus.setPartial(partial)
+    }
+
+    override fun onResult(hypothesis: String?) = handleResult(hypothesis)
+
+    override fun onFinalResult(hypothesis: String?) = handleResult(hypothesis)
+
+    private fun handleResult(hypothesis: String?) {
+        if (hypothesis == null) return
+        val json = runCatching { JSONObject(hypothesis) }.getOrNull() ?: return
+        when (mode) {
+            Mode.WAKE -> if (checkWake(json)) startCommand(greet = true)
+            Mode.ENROLL -> onEnrollResult(json)
+            Mode.TEST -> onTestResult(json)
+            Mode.COMMAND -> {
+                if (!commandListening) return // risultato finale del recognizer "wake" appena fermato
+                val text = json.optString("text").replace("[unk]", "").trim()
+                if (text.isEmpty()) return
+                if (!checkCommandSpeaker(json)) {
+                    beep(ToneGenerator.TONE_PROP_NACK)
+                    Notifications.update(this, "Voce non riconosciuta: comando ignorato")
+                    finishCommand(null)
+                } else {
+                    finishCommand(text)
+                }
+            }
+        }
+    }
+
+    /**
+     * Regole rigide della wake word:
+     *  1. l'enunciato contiene UNA sola parola ed è "alfred" (niente [unk] prima o dopo:
+     *     "Alfredo", "alfred è uscito", parole simili dentro frasi → scartati);
+     *  2. confidenza della parola >= soglia;
+     *  3. durata tra 0,25 e 1,2 s;
+     *  4. se la verifica è attiva: x-vector abbastanza lungo e simile all'impronta.
+     */
+    private fun checkWake(json: JSONObject): Boolean {
+        val text = json.optString("text").trim()
+        if (text.isEmpty()) return false
+        val word = json.optJSONArray("result")?.singleWordOrNull()
+
+        fun reject(reason: String, conf: Float = 0f, spk: Float? = null): Boolean {
+            ListenerStateBus.setCheck(VoiceCheck(conf, spk, accepted = false, reason = reason))
+            return false
+        }
+
+        if (word == null || word.optString("word") != WAKE_WORD) return reject("non era solo \"Alfred\"")
+        val conf = word.optDouble("conf", 0.0).toFloat()
+        if (conf < settings.wakeThreshold) return reject("parola poco chiara", conf)
+        val duration = word.optDouble("end", 0.0) - word.optDouble("start", 0.0)
+        if (duration !in 0.25..1.2) return reject("durata anomala", conf)
+
+        var spkScore: Float? = null
+        val profile = settings.voiceProfile
+        if (settings.verifyActive && profile != null) {
+            val emb = SpeakerVerifier.extract(json)
+            if (emb == null) return reject("impossibile verificare la voce (model-spk?)", conf)
+            if (emb.frames < SpeakerVerifier.MIN_FRAMES) return reject("voce troppo breve", conf)
+            spkScore = SpeakerVerifier.scoreWake(emb, profile)
+            if (spkScore < settings.speakerThreshold) return reject("voce diversa dalla tua", conf, spkScore)
+        }
+        ListenerStateBus.setCheck(VoiceCheck(conf, spkScore, accepted = true, reason = "attivato"))
+        return true
+    }
+
+    /**
+     * Sul comando (più lungo, x-vector più affidabile) ricontrolla la voce con l'impronta
+     * delle FRASI. È il controllo principale: "Alfred" è solo il primo filtro.
+     */
+    private fun checkCommandSpeaker(json: JSONObject): Boolean {
+        val profile = settings.voiceProfile
+        if (!settings.verifyActive || profile == null) return true
+        // Verifica attiva ma niente x-vector (es. model-spk rimosso): nel dubbio si respinge
+        val emb = SpeakerVerifier.extract(json) ?: run {
+            ListenerStateBus.setCheck(VoiceCheck(1f, null, accepted = false, reason = "impossibile verificare la voce"))
+            return false
+        }
+        // comando cortissimo (< 1 s): vale la verifica già fatta su "Alfred"
+        if (emb.frames < SpeakerVerifier.MIN_COMMAND_FRAMES) return true
+        val score = SpeakerVerifier.scoreCommand(emb, profile)
+        val ok = score >= settings.commandSpeakerThreshold
+        ListenerStateBus.setCheck(
+            VoiceCheck(1f, score, accepted = ok, reason = if (ok) "comando accettato" else "comando da un'altra voce")
+        )
+        // comando sicuramente tuo (sopra la soglia con margine, abbastanza lungo): l'impronta impara le
+        // condizioni reali (distanza, rumore di casa, tono) che in registrazione non c'erano
+        if (ok && score >= settings.commandSpeakerThreshold + SpeakerVerifier.ADAPT_MARGIN &&
+            emb.frames >= SpeakerVerifier.ADAPT_MIN_FRAMES) {
+            scope.launch { container.settings.updateVoiceProfile(SpeakerVerifier.adapt(profile, emb)) }
+        }
+        return ok
+    }
+
+    override fun onError(exception: Exception?) {
+        Log.w(TAG, "Errore riconoscimento", exception)
+        stopRecognition()
+        publish(ListenState.ERROR, "Errore microfono, riprovo…")
+        scope.launch {
+            delay(2_000)
+            when (mode) {
+                Mode.ENROLL -> endEnrollment(saved = false, message = "Errore microfono, riprova")
+                Mode.TEST -> endTest()
+                else -> startWake()
+            }
+        }
+    }
+
+    override fun onTimeout() {
+        when (mode) {
+            Mode.COMMAND -> finishCommand(null)
+            Mode.ENROLL -> endEnrollment(saved = false, message = "Tempo scaduto, riprova")
+            Mode.TEST -> endTest()
+            Mode.WAKE -> startWake()
+        }
+    }
+
+    // ---------------- Utility ----------------
+
+    /** Restituisce la parola se l'enunciato è composto da esattamente una parola. */
+    private fun JSONArray.singleWordOrNull(): JSONObject? =
+        if (length() == 1) optJSONObject(0) else null
+
+    private fun publish(state: ListenState, text: String) {
+        ListenerStateBus.set(state)
+        Notifications.update(this, text)
+    }
+
+    private fun fail(e: Exception) {
+        Log.e(TAG, "Recognizer error", e)
+        publish(ListenState.ERROR, "Errore riconoscimento vocale")
+    }
+
+    private fun beep(toneType: Int) {
+        tone?.startTone(toneType, 120)
+    }
+
+    override fun onDestroy() {
+        commandTimeout?.cancel()
+        enrollTimeout?.cancel()
+        testTimeout?.cancel()
+        greetingFallback?.cancel()
+        stopRecognition()
+        tts?.shutdown()
+        tone?.release()
+        scope.cancel()
+        ListenerStateBus.set(ListenState.OFF)
+        ListenerStateBus.setPartial("")
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "AlfredListener"
+        const val ACTION_START = "com.alfred.app.action.START"
+        const val ACTION_PTT = "com.alfred.app.action.PTT"
+        const val ACTION_STOP = "com.alfred.app.action.STOP"
+        const val ACTION_ENROLL = "com.alfred.app.action.ENROLL"
+        const val ACTION_ENROLL_CANCEL = "com.alfred.app.action.ENROLL_CANCEL"
+        const val ACTION_TEST = "com.alfred.app.action.VOICE_TEST"
+        const val ACTION_TEST_STOP = "com.alfred.app.action.VOICE_TEST_STOP"
+        private const val TEST_TIMEOUT_MS = 60_000L
+        private const val GREETING_MAX_MS = 6_000L
+
+        private const val SAMPLE_RATE = 16_000f
+        private const val COMMAND_TIMEOUT_MS = 8_000L
+        private const val ENROLL_TIMEOUT_MS = 180_000L
+        private const val STALE_RESULT_MS = 300L
+        const val ENROLL_PHRASES = 5
+        const val ENROLL_WAKE = 5
+        const val ENROLL_VERIFY = 3
+        private const val ENROLL_MIN_CONF = 0.6
+
+        /** Frasi foneticamente varie (~4-5 s ciascuna), lette in registrazione. */
+        val ENROLL_TEXTS = listOf(
+            "Buongiorno Alfred, oggi vorrei sapere cosa prevede il mio piano di allenamento.",
+            "Ricordami di bere più acqua durante la giornata e di fare una pausa ogni ora.",
+            "Quali sono i ristoranti migliori in zona per una cena tranquilla sabato sera?",
+            "Il mio obiettivo è perdere qualche chilo senza rinunciare alla pasta e al buon vino.",
+            "Prenota un tavolo per due persone alle otto e mezza e mandami subito la conferma.",
+        )
+
+        /** Comandi brevi (1-2 s) come quelli reali: servono a tarare la soglia dei comandi. */
+        val VERIFY_TEXTS = listOf(
+            "Che allenamento ho oggi?",
+            "Quante calorie ho mangiato?",
+            "Trovami un ristorante per stasera.",
+        )
+
+        /** Solo "alfred": niente varianti. [unk] assorbe tutto il resto. */
+        private const val WAKE_WORD = "alfred"
+        private const val WAKE_GRAMMAR = """["alfred", "[unk]"]"""
+    }
+}

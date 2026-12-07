@@ -1,0 +1,15 @@
+# Solo per la macchina di addestramento (GPU a noleggio o il server di casa), non per il server di Alfred.
+torch>=2.6
+transformers>=5.0
+accelerate>=1.4
+datasets>=3.0
+peft>=0.14
+trl>=0.20
+pint>=0.24
+sympy>=1.13
+pypdf>=4.2
+openai>=1.50
+langchain-core>=1.0
+# facoltativi
+# vllm>=0.10         # generazione veloce nel rinforzo (--vllm)
+# unsloth            # rinforzo in 4 bit su una GPU da 24 GB (--unsloth)

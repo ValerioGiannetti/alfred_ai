@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lettera "A" stilizzata bianca su fondo arancione -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30 L74,78 L65,78 L60.5,67 L47.5,67 L43,78 L34,78 Z M50.5,59 L57.5,59 L54,49.5 Z" />
+</vector>

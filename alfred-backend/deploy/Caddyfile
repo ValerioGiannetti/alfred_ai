@@ -1,0 +1,14 @@
+{$DOMAIN} {
+	encode gzip
+	# WebSocket e HTTP verso il backend (Caddy gestisce da solo l'upgrade a WebSocket)
+	reverse_proxy alfred:8088
+
+	# /health resta raggiungibile solo dall'interno (healthcheck di Docker)
+	@health path /health
+	respond @health 404
+
+	log {
+		output stdout
+		format console
+	}
+}

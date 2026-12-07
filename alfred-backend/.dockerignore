@@ -1,0 +1,16 @@
+.venv/
+venv/
+.env
+*.sqlite
+*.sqlite3
+*.sqlite-*
+__pycache__/
+.pytest_cache/
+tests/
+deploy/
+.git/
+*.zip
+secrets/
+training/
+corpus/
+progetti/

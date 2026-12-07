@@ -1,0 +1,16 @@
+# accelerate: pre-addestramento a pesi pieni su più GPU (FSDP, parametri e ottimizzatore divisi tra le schede).
+# Uso: accelerate launch --config_file training/fsdp.yaml training/train_cpt.py ...
+# num_processes = numero di GPU della macchina.
+compute_environment: LOCAL_MACHINE
+distributed_type: FSDP
+mixed_precision: bf16
+num_machines: 1
+num_processes: 4
+fsdp_config:
+  fsdp_version: 2
+  fsdp_auto_wrap_policy: TRANSFORMER_BASED_WRAP   # usa i blocchi del modello (_no_split_modules)
+  fsdp_cpu_ram_efficient_loading: true
+  fsdp_offload_params: false
+  fsdp_reshard_after_forward: true
+  fsdp_state_dict_type: FULL_STATE_DICT
+  fsdp_activation_checkpointing: false            # lo fa già gradient_checkpointing del Trainer

@@ -1,0 +1,27 @@
+name: alfred_desktop
+description: Alfred, il maggiordomo di famiglia, sul PC (Windows, macOS, Linux).
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:        # date, orari e testi di sistema in italiano
+    sdk: flutter
+  flutter_svg: ^2.0.10          # disegni dell'Officina
+  file_selector: ^1.0.3         # "Salva sul PC" (disegni, codice, rapporti, progetti interi)
+  shared_preferences: ^2.3.2    # indirizzo del server, token, preferenze
+  url_launcher: ^6.3.0          # link, pagine di prenotazione, consenso Google
+  local_notifier: ^0.1.6        # notifiche di Windows quando la finestra non è in primo piano
+  window_manager: ^0.4.3        # dimensioni minime, titolo, finestra in primo piano
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

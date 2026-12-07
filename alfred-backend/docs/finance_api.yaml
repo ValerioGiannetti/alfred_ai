@@ -1,0 +1,117 @@
+openapi: 3.1.0
+info:
+  title: API di sola lettura per Alfred (app di finanza)
+  version: 1.0.0
+  description: |
+    Contratto che la TUA app di finanza deve esporre perché Alfred possa leggere i dati.
+    - Solo GET: Alfred non scrive e non paga nulla.
+    - Autenticazione: header `Authorization: Bearer <token>` (un token di sola lettura dedicato ad Alfred).
+    - Importi con segno: negativo = uscita, positivo = entrata. Valuta ISO 4217 (EUR).
+    - Date ISO: `yyyy-MM-dd`; mese: `yyyy-MM`.
+    Base URL di esempio: https://tua-app.example.com/alfred/v1  →  FINANCE_API_URL nel .env di Alfred.
+    Per provare senza l'app vera: `uvicorn alfred_agents.finance_mock:app --port 8090` (token "demo").
+servers:
+  - url: https://tua-app.example.com/alfred/v1
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  schemas:
+    Transaction:
+      type: object
+      required: [id, date, amount, description]
+      properties:
+        id: {type: string}
+        date: {type: string, format: date}
+        amount: {type: number, description: "negativo = uscita"}
+        currency: {type: string, default: EUR}
+        description: {type: string}
+        merchant: {type: string, description: "esercente, se noto"}
+        category: {type: string, description: "es. Spesa, Ristoranti, Casa, Trasporti, Salute, Svago"}
+        account: {type: string, description: "conto o carta"}
+    Subscription:
+      type: object
+      required: [id, name, amount, period]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        amount: {type: number, description: "importo di un addebito (positivo)"}
+        currency: {type: string, default: EUR}
+        period: {type: string, enum: [weekly, monthly, quarterly, yearly]}
+        next_charge: {type: string, format: date}
+        category: {type: string}
+    Upcoming:
+      type: object
+      required: [id, title, due_date, amount, kind]
+      properties:
+        id: {type: string}
+        title: {type: string, description: "es. Bolletta luce, Rata auto, IMU"}
+        due_date: {type: string, format: date}
+        amount: {type: number, description: "importo previsto (positivo)"}
+        currency: {type: string, default: EUR}
+        kind: {type: string, enum: [bill, tax, subscription, installment, other]}
+        paid: {type: boolean, default: false}
+paths:
+  /summary:
+    get:
+      summary: Riepilogo del mese
+      parameters:
+        - {name: month, in: query, required: true, schema: {type: string, example: "2026-11"}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [month, income, expenses, balance]
+                properties:
+                  month: {type: string}
+                  currency: {type: string, default: EUR}
+                  income: {type: number, description: "totale entrate (positivo)"}
+                  expenses: {type: number, description: "totale uscite (negativo)"}
+                  balance: {type: number}
+                  by_category:
+                    type: array
+                    items: {type: object, properties: {category: {type: string}, amount: {type: number}}}
+                  budgets:
+                    type: array
+                    items:
+                      type: object
+                      properties: {category: {type: string}, limit: {type: number}, spent: {type: number}}
+  /transactions:
+    get:
+      summary: Movimenti in un periodo
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+        - {name: category, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}, description: "testo in descrizione/esercente"}
+        - {name: limit, in: query, schema: {type: integer, default: 50, maximum: 100}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/Transaction"}}}}
+  /subscriptions:
+    get:
+      summary: Abbonamenti attivi
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/Subscription"}}}}
+  /upcoming:
+    get:
+      summary: Pagamenti in arrivo
+      parameters:
+        - {name: days, in: query, schema: {type: integer, default: 30, maximum: 120}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/Upcoming"}}}}

@@ -1,0 +1,16 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+# modello Vosk (si scarica con scripts/download_vosk_model.sh)
+/app/src/main/assets/model-it/
+/app/src/main/assets/model-*/
+app/google-services.json
+/app/src/main/assets/food_v1.tflite
+/app/src/main/assets/pose_landmarker_*.task

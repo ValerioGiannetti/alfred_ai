@@ -1,0 +1,57 @@
+# Variante per un server SENZA Caddy: avvia anche Caddy con HTTPS automatico.
+# Avvio (dalla cartella principale):  docker compose -f deploy/docker-compose.standalone.yml --project-directory . up -d --build
+# Richiede un file .env accanto a questo (copia di .env.example) con DOMAIN e le chiavi.
+services:
+  alfred:
+    build: .
+    image: alfred-backend:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Qdrant del compose; se usi un Qdrant già esistente cambia l'URL e togli il servizio qdrant qui sotto
+      QDRANT_URL: ${QDRANT_URL_DOCKER:-http://qdrant:6333}
+    volumes:
+      - alfred-data:/data
+      # account di servizio Firebase per le notifiche push: FIREBASE_SERVICE_ACCOUNT=/run/secrets/firebase.json
+      - ./secrets:/run/secrets:ro
+      # per modificare le skill senza ricostruire l'immagine, togli il commento (poi: docker compose restart alfred)
+      # - ./skills:/app/skills:ro
+    depends_on:
+      - qdrant
+    expose:
+      - "8088"        # raggiungibile solo da Caddy, non da Internet
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  qdrant:
+    image: qdrant/qdrant:latest   # in produzione fissa una versione (es. qdrant/qdrant:v1.x.y)
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
+    volumes:
+      - qdrant-data:/qdrant/storage
+    expose:
+      - "6333"        # niente porte pubbliche: la memoria contiene dati personali
+
+  caddy:
+    # HTTPS automatico (Let's Encrypt): l'app si collega a wss://$DOMAIN/ws/agent
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Imposta DOMAIN nel .env (es. alfred.tuodominio.it)}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - alfred
+
+volumes:
+  alfred-data:
+  qdrant-data:
+  caddy-data:
+  caddy-config:

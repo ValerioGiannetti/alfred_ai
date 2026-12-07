@@ -1,0 +1,638 @@
+{
+ "collegamenti": {
+  "title": "Bracciale salute · collegamenti",
+  "components": [
+   {
+    "id": "mcu",
+    "name": "ESP32-C3 SuperMini",
+    "note": "microcontrollore BLE",
+    "role": "mcu"
+   },
+   {
+    "id": "imu",
+    "name": "MPU-6050",
+    "note": "accelerometro + giroscopio"
+   },
+   {
+    "id": "ppg",
+    "name": "MAX30102",
+    "note": "battito e SpO2"
+   },
+   {
+    "id": "gps",
+    "name": "ATGM336H",
+    "note": "GPS"
+   },
+   {
+    "id": "bat",
+    "name": "LiPo 3,7 V 400 mAh"
+   },
+   {
+    "id": "chg",
+    "name": "TP4056",
+    "note": "caricabatteria USB-C"
+   },
+   {
+    "id": "mot",
+    "name": "Motorino vibrazione",
+    "note": "via transistor"
+   }
+  ],
+  "nets": [
+   {
+    "name": "3V3",
+    "pins": [
+     "mcu.3V3",
+     "imu.VCC",
+     "ppg.VIN",
+     "gps.VCC"
+    ]
+   },
+   {
+    "name": "GND",
+    "pins": [
+     "mcu.GND",
+     "imu.GND",
+     "ppg.GND",
+     "gps.GND",
+     "bat.-",
+     "chg.OUT-",
+     "mot.-"
+    ]
+   },
+   {
+    "name": "SDA",
+    "type": "data",
+    "pins": [
+     "mcu.GPIO8",
+     "imu.SDA",
+     "ppg.SDA"
+    ]
+   },
+   {
+    "name": "SCL",
+    "type": "data",
+    "pins": [
+     "mcu.GPIO9",
+     "imu.SCL",
+     "ppg.SCL"
+    ]
+   },
+   {
+    "name": "INT",
+    "pins": [
+     "mcu.GPIO3",
+     "imu.INT"
+    ]
+   },
+   {
+    "name": "TX→RX",
+    "pins": [
+     "mcu.GPIO21",
+     "gps.RX"
+    ]
+   },
+   {
+    "name": "RX←TX",
+    "pins": [
+     "mcu.GPIO20",
+     "gps.TX"
+    ]
+   },
+   {
+    "name": "BAT+",
+    "type": "power",
+    "pins": [
+     "bat.+",
+     "chg.B+"
+    ]
+   },
+   {
+    "name": "VBAT",
+    "type": "power",
+    "pins": [
+     "chg.OUT+",
+     "mcu.5V"
+    ]
+   },
+   {
+    "name": "PWM",
+    "type": "pwm",
+    "pins": [
+     "mcu.GPIO4",
+     "mot.+"
+    ]
+   },
+   {
+    "name": "ADC",
+    "type": "analog",
+    "pins": [
+     "mcu.GPIO1",
+     "chg.OUT+"
+    ]
+   }
+  ],
+  "notes": [
+   "I2C condiviso: MPU-6050 (0x68) e MAX30102 (0x57) sugli stessi SDA/SCL, pull-up 4,7 kΩ verso 3V3.",
+   "GPIO1 legge la tensione della batteria con un partitore 100 kΩ / 100 kΩ."
+  ]
+ },
+ "blocchi": {
+  "title": "Bracciale salute · architettura",
+  "blocks": [
+   {
+    "id": "sens",
+    "label": "Sensori",
+    "detail": "MPU-6050, MAX30102, GPS",
+    "group": "Bracciale"
+   },
+   {
+    "id": "mcu",
+    "label": "ESP32-C3",
+    "detail": "legge i sensori ogni secondo, conta i passi",
+    "group": "Bracciale"
+   },
+   {
+    "id": "bat",
+    "label": "Batteria + TP4056",
+    "detail": "400 mAh, ricarica USB-C",
+    "group": "Bracciale"
+   },
+   {
+    "id": "app",
+    "label": "App Alfred",
+    "detail": "BLE → Health Connect",
+    "group": "Telefono"
+   },
+   {
+    "id": "hc",
+    "label": "Health Connect",
+    "group": "Telefono"
+   },
+   {
+    "id": "srv",
+    "label": "Server Alfred",
+    "detail": "riepiloghi giornalieri, consigli",
+    "group": "Server"
+   }
+  ],
+  "links": [
+   {
+    "from": "sens",
+    "to": "mcu",
+    "label": "I2C / UART"
+   },
+   {
+    "from": "bat",
+    "to": "mcu",
+    "label": "3,3 V"
+   },
+   {
+    "from": "mcu",
+    "to": "app",
+    "label": "Bluetooth LE"
+   },
+   {
+    "from": "app",
+    "to": "hc",
+    "label": "scrive"
+   },
+   {
+    "from": "hc",
+    "to": "srv",
+    "label": "sync"
+   },
+   {
+    "from": "srv",
+    "to": "app",
+    "label": "consigli"
+   }
+  ]
+ },
+ "vista": {
+  "title": "Bracciale salute · custodia",
+  "units": "mm",
+  "views": [
+   {
+    "name": "Vista dall'alto",
+    "shapes": [
+     {
+      "type": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 42,
+      "h": 34,
+      "r": 6,
+      "fill": "light",
+      "label": "Custodia PETG"
+     },
+     {
+      "type": "rect",
+      "x": 4,
+      "y": 4,
+      "w": 22,
+      "h": 18,
+      "r": 1,
+      "fill": "pcb",
+      "label": "ESP32-C3 SuperMini"
+     },
+     {
+      "type": "rect",
+      "x": 28,
+      "y": 6,
+      "w": 10,
+      "h": 12,
+      "fill": "accent",
+      "label": "GPS"
+     },
+     {
+      "type": "circle",
+      "cx": 32,
+      "cy": 26,
+      "d": 8,
+      "fill": "metal",
+      "label": "Motorino 8 mm"
+     },
+     {
+      "type": "rect",
+      "x": -10,
+      "y": 10,
+      "w": 10,
+      "h": 14,
+      "style": "dashed",
+      "label": "Attacco cinturino"
+     },
+     {
+      "type": "rect",
+      "x": 42,
+      "y": 10,
+      "w": 10,
+      "h": 14,
+      "style": "dashed"
+     },
+     {
+      "type": "dim",
+      "x1": 0,
+      "y1": 0,
+      "x2": 42,
+      "y2": 0,
+      "offset": 6
+     },
+     {
+      "type": "dim",
+      "x1": 42,
+      "y1": 0,
+      "x2": 42,
+      "y2": 34,
+      "offset": -16
+     }
+    ]
+   },
+   {
+    "name": "Sezione",
+    "shapes": [
+     {
+      "type": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 42,
+      "h": 12,
+      "r": 2,
+      "fill": "light",
+      "label": "Coperchio + fondo"
+     },
+     {
+      "type": "rect",
+      "x": 3,
+      "y": 2,
+      "w": 36,
+      "h": 4,
+      "fill": "rubber",
+      "label": "Batteria LiPo 400 mAh"
+     },
+     {
+      "type": "rect",
+      "x": 4,
+      "y": 7,
+      "w": 22,
+      "h": 1.6,
+      "fill": "pcb",
+      "label": "PCB"
+     },
+     {
+      "type": "rect",
+      "x": 15,
+      "y": 12,
+      "w": 10,
+      "h": 1.5,
+      "fill": "glass",
+      "label": "Finestra MAX30102 (verso il polso)"
+     },
+     {
+      "type": "dim",
+      "x1": 42,
+      "y1": 0,
+      "x2": 42,
+      "y2": 12,
+      "offset": -8
+     }
+    ]
+   }
+  ],
+  "notes": [
+   "Spessore pareti 1,6 mm, stampa in PETG.",
+   "La finestra del MAX30102 deve toccare la pelle."
+  ]
+ },
+ "prodotto": {
+  "title": "Alfred Band",
+  "tagline": "Il bracciale che conta passi, battito e posizione, e li porta ad Alfred.",
+  "size": "44 × 34 × 12 mm (cassa) · cinturino 22 mm",
+  "views": [
+   {
+    "name": "Fronte",
+    "shapes": [
+     {
+      "type": "rect",
+      "x": 0,
+      "y": 6,
+      "w": 140,
+      "h": 22,
+      "r": 11,
+      "color": "strap",
+      "finish": "fabric"
+     },
+     {
+      "type": "rect",
+      "x": 4,
+      "y": 9,
+      "w": 12,
+      "h": 16,
+      "r": 3,
+      "color": "metal",
+      "finish": "metal"
+     },
+     {
+      "type": "circle",
+      "cx": 112,
+      "cy": 17,
+      "d": 2.4,
+      "color": "dark",
+      "finish": "flat",
+      "outline": false
+     },
+     {
+      "type": "circle",
+      "cx": 120,
+      "cy": 17,
+      "d": 2.4,
+      "color": "dark",
+      "finish": "flat",
+      "outline": false
+     },
+     {
+      "type": "circle",
+      "cx": 128,
+      "cy": 17,
+      "d": 2.4,
+      "color": "dark",
+      "finish": "flat",
+      "outline": false
+     },
+     {
+      "type": "rect",
+      "x": 48,
+      "y": 0,
+      "w": 44,
+      "h": 34,
+      "r": 10,
+      "color": "body",
+      "finish": "matte"
+     },
+     {
+      "type": "rect",
+      "x": 51,
+      "y": 3,
+      "w": 38,
+      "h": 28,
+      "r": 8,
+      "color": "dark",
+      "finish": "gloss"
+     },
+     {
+      "type": "rect",
+      "x": 54,
+      "y": 6,
+      "w": 32,
+      "h": 22,
+      "r": 5,
+      "color": "screen",
+      "finish": "screen"
+     },
+     {
+      "type": "text",
+      "x": 70,
+      "y": 19,
+      "text": "72",
+      "size": 9,
+      "color": "accent",
+      "bold": true
+     },
+     {
+      "type": "text",
+      "x": 70,
+      "y": 24.5,
+      "text": "bpm · 8.214 passi",
+      "size": 2.6,
+      "color": "light"
+     },
+     {
+      "type": "rect",
+      "x": 91.5,
+      "y": 12,
+      "w": 2.6,
+      "h": 9,
+      "r": 1.2,
+      "color": "accent",
+      "finish": "gloss"
+     }
+    ]
+   },
+   {
+    "name": "Profilo",
+    "shapes": [
+     {
+      "type": "path",
+      "d": "M2,7 C-8,7 -16,14 -19,30",
+      "color": "strap",
+      "width": 4
+     },
+     {
+      "type": "path",
+      "d": "M42,7 C52,7 60,14 63,30",
+      "color": "strap",
+      "width": 4
+     },
+     {
+      "type": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 44,
+      "h": 12,
+      "r": 4,
+      "color": "body",
+      "finish": "matte"
+     },
+     {
+      "type": "rect",
+      "x": 3,
+      "y": -1.2,
+      "w": 38,
+      "h": 1.8,
+      "r": 0.9,
+      "color": "glass",
+      "finish": "glass"
+     },
+     {
+      "type": "rect",
+      "x": 15,
+      "y": 12,
+      "w": 14,
+      "h": 2,
+      "r": 1,
+      "color": "dark",
+      "finish": "gloss"
+     },
+     {
+      "type": "rect",
+      "x": 44,
+      "y": 4,
+      "w": 1.6,
+      "h": 4,
+      "r": 0.6,
+      "color": "accent",
+      "finish": "gloss"
+     }
+    ]
+   },
+   {
+    "name": "Retro",
+    "shapes": [
+     {
+      "type": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 44,
+      "h": 34,
+      "r": 10,
+      "color": "body",
+      "finish": "matte"
+     },
+     {
+      "type": "circle",
+      "cx": 22,
+      "cy": 15,
+      "d": 16,
+      "color": "glass",
+      "finish": "glass"
+     },
+     {
+      "type": "circle",
+      "cx": 18,
+      "cy": 15,
+      "d": 3,
+      "color": "led",
+      "finish": "gloss"
+     },
+     {
+      "type": "circle",
+      "cx": 26,
+      "cy": 15,
+      "d": 3,
+      "color": "#d64545",
+      "finish": "gloss"
+     },
+     {
+      "type": "circle",
+      "cx": 18,
+      "cy": 29,
+      "d": 2.2,
+      "color": "metal",
+      "finish": "metal"
+     },
+     {
+      "type": "circle",
+      "cx": 26,
+      "cy": 29,
+      "d": 2.2,
+      "color": "metal",
+      "finish": "metal"
+     }
+    ]
+   }
+  ],
+  "colorways": [
+   {
+    "name": "Grafite",
+    "colors": {
+     "body": "#2f3136",
+     "strap": "#3d4148",
+     "accent": "#e8772e"
+    }
+   },
+   {
+    "name": "Sabbia",
+    "colors": {
+     "body": "#d8cfc0",
+     "strap": "#b9ab94",
+     "accent": "#2e7d6b"
+    }
+   },
+   {
+    "name": "Notte",
+    "colors": {
+     "body": "#1c2433",
+     "strap": "#2b3a55",
+     "accent": "#5aa9e6"
+    }
+   }
+  ],
+  "materials": [
+   {
+    "part": "Cassa",
+    "material": "PETG stampato, finitura opaca",
+    "color": "body"
+   },
+   {
+    "part": "Vetro",
+    "material": "acrilico 1,5 mm sopra l'OLED 0,96\"",
+    "color": "glass"
+   },
+   {
+    "part": "Cinturino",
+    "material": "nylon intrecciato 22 mm, sgancio rapido",
+    "color": "strap"
+   },
+   {
+    "part": "Fondo",
+    "material": "finestra trasparente per il MAX30102",
+    "color": "glass"
+   },
+   {
+    "part": "Pulsante",
+    "material": "TPU colorato",
+    "color": "accent"
+   }
+  ],
+  "features": [
+   "Battito e SpO2 dal polso, passi dall'accelerometro",
+   "GPS per le uscite di corsa",
+   "Vibrazione per notifiche e promemoria di Alfred",
+   "Ricarica USB-C da 2 contatti sul retro",
+   "Dati su Health Connect via Bluetooth LE"
+  ],
+  "notes": [
+   "Indicativo, non è un dispositivo medico."
+  ]
+ }
+}

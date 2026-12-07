@@ -1,0 +1,84 @@
+# Alfred sul server, con l'immagine pubblicata su Docker Hub e il Caddy esistente (caddy_prod).
+# Nella cartella servono solo: questo file, .env e (per le notifiche push) secrets/firebase.json
+#
+# Avvio / aggiornamento:
+#   docker login                      # solo se il repository Docker Hub è privato
+#   docker compose pull && docker compose up -d
+#   docker compose logs -f alfred
+#
+# Il Caddyfile resta com'è:  alfred-ai-be.duckdns.org { reverse_proxy alfred_backend:8000 }
+services:
+  alfred:
+    image: valeriogiannetti/alfred_backend:${ALFRED_TAG:-2.14.0}
+    container_name: alfred_backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8000"
+      QDRANT_URL: http://alfred_qdrant:6333
+      # percorsi fissi nel volume /data: vincono su eventuali valori nel .env
+      ALFRED_DB: /data/alfred.sqlite3
+      CHECKPOINT_DB: /data/groq_memory_database.sqlite
+      FOOD_CACHE_DB: /data/food_cache.sqlite3
+      RECIPES_CACHE_DB: /data/recipes_cache.sqlite3
+      FASTEMBED_CACHE_PATH: /data/fastembed
+      HF_HOME: /data/huggingface
+      # DevOps: Docker solo attraverso il proxy (mai il socket diretto) e spazio disco del volume
+      DOCKER_HOST: tcp://docker-proxy:2375
+      DEVOPS_DISK_PATH: /data
+    volumes:
+      - alfred-data:/data                 # database, cache, modello di embedding
+      - ./secrets:/run/secrets:ro         # FIREBASE_SERVICE_ACCOUNT=/run/secrets/firebase.json
+    depends_on:
+      - qdrant
+      - docker-proxy
+    expose:
+      - "8000"                            # nessuna porta pubblica: ci arriva solo Caddy
+    networks:
+      - web-network
+      - alfred-internal
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  qdrant:
+    image: qdrant/qdrant:latest           # meglio fissare una versione, es. qdrant/qdrant:v1.x.y
+    container_name: alfred_qdrant
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
+    volumes:
+      - qdrant-data:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"             # dashboard solo dal server stesso (da casa: tunnel SSH)
+    networks:
+      - alfred-internal                   # solo Alfred lo raggiunge
+
+  # Accesso a Docker per l'agent DevOps: SOLA LETTURA di container e info. Niente immagini, volumi, exec, build.
+  # ALLOW_RESTARTS=1 permette solo stop/restart/kill dei container (anche con POST=0): mettilo a 0 se non vuoi
+  # che Alfred possa riavviare nulla (serve anche DEVOPS_ALLOW_RESTART=true nel .env, e c'è sempre la conferma).
+  docker-proxy:
+    image: lscr.io/linuxserver/socket-proxy:latest
+    container_name: alfred_docker_proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      INFO: "1"
+      POST: "0"
+      ALLOW_RESTARTS: "1"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /run
+    networks:
+      - alfred-internal                   # raggiungibile solo da Alfred
+
+networks:
+  web-network:
+    external: true                        # la rete di caddy_prod
+  alfred-internal:
+
+volumes:
+  alfred-data:
+  qdrant-data:

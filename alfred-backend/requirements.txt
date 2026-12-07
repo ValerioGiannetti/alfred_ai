@@ -1,0 +1,34 @@
+# server
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-dotenv>=1.0
+aiosqlite>=0.20
+httpx>=0.27
+cryptography>=42      # token Google cifrati, firma JWT per le notifiche push
+
+# agent (LangGraph + Groq)
+langchain>=1.0
+langchain-core>=1.0
+langgraph>=1.0
+langgraph-checkpoint-sqlite>=2.0
+langchain-groq>=1.0
+langchain-openai>=1.0          # esperti su modelli nostri (vLLM, API compatibile OpenAI)
+
+# memoria
+qdrant-client>=1.12
+fastembed>=0.5
+
+# vision del cibo ed estrazione eventi via endpoint OpenAI-compatibile di Groq
+openai>=1.50
+
+# testo degli allegati email (PDF) e dei PDF del corpus degli esperti
+pypdf>=4.2
+
+# esperti ingegneri: unità di misura e calcolo simbolico (calcolatore isolato)
+pint>=0.24
+sympy>=1.13
+# anthropic>=0.40        # solo se VISION_PROVIDER=anthropic o CONCIERGE_EXTRACTOR=anthropic
+
+# test
+pytest>=8
+pytest-asyncio>=0.23

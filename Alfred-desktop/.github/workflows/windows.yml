@@ -1,0 +1,45 @@
+# Compila Alfred per Windows su GitHub (macchina Windows di GitHub, niente da installare sul tuo PC).
+# Risultato: nella pagina dell'esecuzione (Actions) l'artefatto "Alfred-Setup" con l'installer .exe.
+name: Alfred desktop per Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}        # pulsante "Run workflow" nella scheda Actions
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Parte Windows del progetto
+        run: flutter create --platforms=windows --project-name alfred_desktop --org com.alfred .
+
+      - name: Icona di Alfred
+        run: Copy-Item assets\app_icon.ico windows\runner\resources\app_icon.ico -Force
+
+      - name: Compila
+        run: |
+          flutter pub get
+          flutter build windows --release
+
+      - name: Installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\alfred.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Alfred-Setup
+          path: installer/Output/*.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Alfred-portable
+          path: build/windows/x64/runner/Release/

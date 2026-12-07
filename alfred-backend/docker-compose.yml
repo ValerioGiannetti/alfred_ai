@@ -1,0 +1,94 @@
+# Alfred dietro il Caddy che hai già sul server (container caddy_prod).
+# Avvio:  docker compose up -d --build
+#
+# Nel tuo Caddyfile il blocco esiste già:
+#   alfred-ai-be.duckdns.org {
+#       reverse_proxy alfred_backend:8000
+#   }
+# Questo compose crea proprio il container "alfred_backend" sulla porta 8000 e lo collega
+# alla rete di Caddy (web-network), così Caddy lo raggiunge per nome.
+services:
+  alfred:
+    image: valeriogiannetti/alfred_backend:${ALFRED_TAG:-3.0.1}
+    container_name: alfred_backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8000"
+      QDRANT_URL: ${QDRANT_URL_DOCKER:-http://alfred_qdrant:6333}
+      ALFRED_DB: /data/alfred.sqlite3
+      CHECKPOINT_DB: /data/groq_memory_database.sqlite
+      FOOD_CACHE_DB: /data/food_cache.sqlite3
+      RECIPES_CACHE_DB: /data/recipes_cache.sqlite3
+      PROJECTS_DIR: /progetti
+      CORPUS_DIR: /corpus
+    volumes:
+      - alfred-data:/data
+      # account di servizio Firebase per le notifiche push: FIREBASE_SERVICE_ACCOUNT=/run/secrets/firebase.json
+      - ./secrets:/run/secrets:ro
+      # progetti dell'Officina come file normali sul server (README, codice, schemi, componenti.csv).
+      # Prima dell'avvio:  mkdir -p progetti && sudo chown 10001:10001 progetti
+      # Per prenderli:     scp -r utente@server:~/alfred/progetti/<utente>/<id>-<nome> .
+      - ./progetti:/progetti
+      # corpus e biblioteca degli esperti (meccanica…): l'esperto legge stato.json; i tuoi manuali vanno in
+      # corpus/<disciplina>/miei/. Prima dell'avvio:  mkdir -p corpus && sudo chown 10001:10001 corpus
+      - ./corpus:/corpus
+      # per modificare le skill senza ricostruire l'immagine, togli il commento (poi: docker compose restart alfred)
+      # - ./skills:/app/skills:ro
+    depends_on:
+      - qdrant
+    expose:
+      - "8000"        # nessuna porta pubblicata: ci arriva solo Caddy
+    networks:
+      - web           # rete condivisa con caddy_prod
+      - alfred        # rete privata con Qdrant
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  # aggiornamento continuo del corpus degli esperti: una volta a settimana scarica le fonti nuove (Wikipedia,
+  # arXiv, OpenStax, i tuoi file), le pulisce e le mette nella biblioteca. Stessa immagine di Alfred.
+  # Subito, a mano:  docker compose run --rm corpus python scripts/corpus_update.py
+  corpus:
+    image: valeriogiannetti/alfred_backend:${ALFRED_TAG:-3.0.1}
+    container_name: alfred_corpus
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      QDRANT_URL: ${QDRANT_URL_DOCKER:-http://alfred_qdrant:6333}
+      CORPUS_DIR: /corpus
+    command: ["python", "scripts/corpus_update.py", "--loop"]
+    volumes:
+      - ./corpus:/corpus
+    depends_on:
+      - qdrant
+      - alfred
+    networks:
+      - alfred
+      - web           # deve scaricare da Internet
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  qdrant:
+    image: qdrant/qdrant:latest   # in produzione fissa una versione (es. qdrant/qdrant:v1.x.y)
+    container_name: alfred_qdrant
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - alfred        # solo rete privata: Caddy e Internet non lo vedono
+
+networks:
+  web:
+    external: true
+    # nome REALE della rete di Caddy: controlla con  docker network ls
+    # (se il compose di practiko si chiama "practiko" potrebbe essere "practiko_web-network")
+    name: ${CADDY_NETWORK:-web-network}
+  alfred:
+
+volumes:
+  alfred-data:
+  qdrant-data:

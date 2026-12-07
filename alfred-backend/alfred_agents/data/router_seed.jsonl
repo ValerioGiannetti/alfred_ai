@@ -1,0 +1,190 @@
+{"text": "Buonasera Alfred", "experts": []}
+{"text": "Ciao, come va?", "experts": []}
+{"text": "Grazie, sei stato utile", "experts": []}
+{"text": "Che giorno è oggi?", "experts": []}
+{"text": "Chi ha scritto la Divina Commedia?", "experts": []}
+{"text": "Quanto fa 15 per 24?", "experts": []}
+{"text": "Cosa puoi fare per me?", "experts": []}
+{"text": "Dimentica che mi piace il sushi", "experts": []}
+{"text": "Che cosa sai di me?", "experts": []}
+{"text": "Raccontami una curiosità", "experts": []}
+{"text": "Quanti abitanti ha Milano?", "experts": []}
+{"text": "Cos'è un buco nero?", "experts": []}
+{"text": "Ottimo lavoro", "experts": []}
+{"text": "Buonanotte Alfred", "experts": []}
+{"text": "Chi era Garibaldi?", "experts": []}
+{"text": "Come stai oggi?", "experts": []}
+{"text": "Mi consigli una pizzeria buona in zona?", "experts": ["concierge"]}
+{"text": "Dove posso portare i bambini domenica pomeriggio?", "experts": ["concierge"]}
+{"text": "Prenota un tavolo per quattro venerdì sera", "experts": ["concierge"]}
+{"text": "Che mostre ci sono questo mese a Roma?", "experts": ["concierge"]}
+{"text": "Cerco un sushi aperto adesso", "experts": ["concierge"]}
+{"text": "Un ristorante di pesce per una cena di lavoro", "experts": ["concierge"]}
+{"text": "C'è uno spettacolo a teatro sabato?", "experts": ["concierge"]}
+{"text": "Trovami una spa per sabato", "experts": ["concierge"]}
+{"text": "Dove si mangia una buona carbonara vicino al Colosseo?", "experts": ["concierge"]}
+{"text": "Un cinema con il film nuovo stasera?", "experts": ["concierge"]}
+{"text": "Voglio andare a Parigi a febbraio, organizza tu", "experts": ["viaggi"]}
+{"text": "Treni per Napoli domani mattina", "experts": ["viaggi"]}
+{"text": "Che tempo farà a Londra la settimana prossima?", "experts": ["viaggi"]}
+{"text": "Cosa vedere a Lisbona in due giorni?", "experts": ["viaggi"]}
+{"text": "Prepara la lista per la valigia della montagna", "experts": ["viaggi"]}
+{"text": "Quanto costa un volo per Tokyo ad aprile?", "experts": ["viaggi"]}
+{"text": "Il volo di domani è in orario?", "experts": ["viaggi"]}
+{"text": "Hotel economico a Bologna per il ponte", "experts": ["viaggi"]}
+{"text": "Organizza le vacanze estive in Puglia", "experts": ["viaggi"]}
+{"text": "Ci sono ritardi sul mio treno di stasera?", "experts": ["viaggi"]}
+{"text": "Ho impegni venerdì pomeriggio?", "experts": ["agenda"]}
+{"text": "Mettimi la riunione con Paolo martedì alle 11", "experts": ["agenda"]}
+{"text": "Cosa c'è in calendario la prossima settimana?", "experts": ["agenda"]}
+{"text": "Annulla la cena di giovedì in agenda", "experts": ["agenda"]}
+{"text": "Trova un buco di mezz'ora domani mattina", "experts": ["agenda"]}
+{"text": "Sposta il dentista a lunedì", "experts": ["agenda"]}
+{"text": "A che ora è l'appuntamento col commercialista?", "experts": ["agenda"]}
+{"text": "Blocca il sabato mattina per la famiglia", "experts": ["agenda"]}
+{"text": "Segna il compleanno di Giulia il 3 marzo", "experts": ["agenda"]}
+{"text": "Quanti appuntamenti ho mercoledì?", "experts": ["agenda"]}
+{"text": "Leggimi le email di oggi", "experts": ["comunicazioni"]}
+{"text": "Scrivi a Sara che arrivo in ritardo", "experts": ["comunicazioni"]}
+{"text": "Mi ha risposto l'avvocato?", "experts": ["comunicazioni"]}
+{"text": "Riassumi l'ultima mail del capo", "experts": ["comunicazioni"]}
+{"text": "Rispondi a Giulia ringraziandola", "experts": ["comunicazioni"]}
+{"text": "Ci sono messaggi non letti importanti?", "experts": ["comunicazioni"]}
+{"text": "Apri l'allegato della mail di Amazon", "experts": ["comunicazioni"]}
+{"text": "Manda un'email a Luca con il preventivo", "experts": ["comunicazioni"]}
+{"text": "Smetti di farmi vedere le promozioni di Decathlon", "experts": ["comunicazioni"]}
+{"text": "Chi mi ha scritto stamattina?", "experts": ["comunicazioni"]}
+{"text": "Che mi aspetta oggi?", "experts": ["briefing"]}
+{"text": "Riassunto della giornata per favore", "experts": ["briefing"]}
+{"text": "Buongiorno, cosa c'è di nuovo?", "experts": ["briefing"]}
+{"text": "Notizie di economia di oggi", "experts": ["briefing"]}
+{"text": "Cosa succede nel mondo?", "experts": ["briefing"]}
+{"text": "Fammi il punto della serata", "experts": ["briefing"]}
+{"text": "Briefing della mattina", "experts": ["briefing"]}
+{"text": "Ultime notizie sulla tecnologia", "experts": ["briefing"]}
+{"text": "Com'è stata la mia giornata?", "experts": ["briefing"]}
+{"text": "Quali novità ci sono oggi?", "experts": ["briefing"]}
+{"text": "Stamattina ho mangiato due fette biscottate e un caffè", "experts": ["nutritionist"]}
+{"text": "A pranzo ho preso una pizza margherita", "experts": ["nutritionist"]}
+{"text": "Segna una mela come spuntino", "experts": ["nutritionist"]}
+{"text": "Quante calorie devo mangiare per dimagrire?", "experts": ["nutritionist"]}
+{"text": "Rifammi la dieta senza glutine", "experts": ["nutritionist"]}
+{"text": "Il pranzo di domani cambialo con qualcosa di veloce", "experts": ["nutritionist"]}
+{"text": "Posso mangiare pasta la sera?", "experts": ["nutritionist"]}
+{"text": "Quanti carboidrati devo prendere?", "experts": ["nutritionist"]}
+{"text": "Ho saltato la colazione, come recupero?", "experts": ["nutritionist"]}
+{"text": "Ieri sera ho bevuto due birre, segnale", "experts": ["nutritionist"]}
+{"text": "Voglio una dieta vegetariana", "experts": ["nutritionist"]}
+{"text": "Calcola il mio BMI", "experts": ["nutritionist"]}
+{"text": "Oggi non riesco ad allenarmi, sposta a domani", "experts": ["personal_trainer"]}
+{"text": "Come si fanno gli squat correttamente?", "experts": ["personal_trainer"]}
+{"text": "Voglio aumentare la massa muscolare", "experts": ["personal_trainer"]}
+{"text": "Fammi un allenamento da fare a casa senza attrezzi", "experts": ["personal_trainer"]}
+{"text": "Mi fa male la spalla quando faccio le panche", "experts": ["personal_trainer"]}
+{"text": "Quante serie di addominali devo fare?", "experts": ["personal_trainer"]}
+{"text": "Programma di corsa per fare 10 km", "experts": ["personal_trainer"]}
+{"text": "Riduci l'allenamento del venerdì", "experts": ["personal_trainer"]}
+{"text": "Esercizi per la schiena", "experts": ["personal_trainer"]}
+{"text": "Voglio allenarmi 4 volte a settimana", "experts": ["personal_trainer"]}
+{"text": "Che posso preparare con pollo e peperoni?", "experts": ["cuoco"]}
+{"text": "Una ricetta veloce per cena", "experts": ["cuoco"]}
+{"text": "Ho del riso avanzato, idee?", "experts": ["cuoco"]}
+{"text": "Dammi una ricetta di dolce facile", "experts": ["cuoco"]}
+{"text": "Cosa faccio con le patate che ho in dispensa?", "experts": ["cuoco"]}
+{"text": "Idee per il pranzo della domenica", "experts": ["cuoco"]}
+{"text": "Come cucino il salmone in padella?", "experts": ["cuoco"]}
+{"text": "Ricetta per una torta senza uova", "experts": ["cuoco"]}
+{"text": "Cosa cucino con quello che c'è in frigo?", "experts": ["cuoco"]}
+{"text": "Un primo piatto con le zucchine", "experts": ["cuoco"]}
+{"text": "Metti il pane nella lista", "experts": ["spesa"]}
+{"text": "È finito il detersivo per i piatti", "experts": ["spesa"]}
+{"text": "Cosa devo comprare al supermercato?", "experts": ["spesa"]}
+{"text": "Togli le uova dalla lista della spesa", "experts": ["spesa"]}
+{"text": "Ho comprato il latte", "experts": ["spesa"]}
+{"text": "Aggiungi pomodori, pasta e tonno", "experts": ["spesa"]}
+{"text": "Quanti yogurt ci sono ancora in frigo?", "experts": ["spesa"]}
+{"text": "Che cosa scade in dispensa?", "experts": ["spesa"]}
+{"text": "Ho messo in frigo il formaggio, scade il 10", "experts": ["spesa"]}
+{"text": "Svuota la lista della spesa", "experts": ["spesa"]}
+{"text": "Quando devo cambiare il filtro dell'acqua?", "experts": ["casa"]}
+{"text": "Ricordami di pagare il condominio ogni tre mesi", "experts": ["casa"]}
+{"text": "Ho fatto la revisione della caldaia", "experts": ["casa"]}
+{"text": "Promemoria per pulire il forno", "experts": ["casa"]}
+{"text": "Quali manutenzioni ci sono in scadenza?", "experts": ["casa"]}
+{"text": "Ogni lunedì ricordami di portare fuori la plastica", "experts": ["casa"]}
+{"text": "Segna che ho cambiato le lampadine", "experts": ["casa"]}
+{"text": "Quando scade l'assicurazione della casa?", "experts": ["casa"]}
+{"text": "Ricordami di innaffiare le piante", "experts": ["casa"]}
+{"text": "Pulizia dei condizionatori a maggio", "experts": ["casa"]}
+{"text": "Quanto ho speso in benzina?", "experts": ["finanze"]}
+{"text": "Quanto mi resta sul conto?", "experts": ["finanze"]}
+{"text": "Quali spese fisse ho?", "experts": ["finanze"]}
+{"text": "Quanto spendo per Netflix e Spotify?", "experts": ["finanze"]}
+{"text": "Riassunto delle spese di novembre", "experts": ["finanze"]}
+{"text": "Ho pagato la bolletta della luce?", "experts": ["finanze"]}
+{"text": "Quanto ho speso al supermercato questo mese?", "experts": ["finanze"]}
+{"text": "Quali addebiti ci sono questa settimana?", "experts": ["finanze"]}
+{"text": "Sto spendendo più del solito?", "experts": ["finanze"]}
+{"text": "Elenco degli abbonamenti da disdire", "experts": ["finanze"]}
+{"text": "Come si richiede l'ISEE?", "experts": ["pratiche"]}
+{"text": "Quando scade il 730 quest'anno?", "experts": ["pratiche"]}
+{"text": "Scrivi una disdetta per la palestra", "experts": ["pratiche"]}
+{"text": "Come contesto una multa?", "experts": ["pratiche"]}
+{"text": "Che documenti servono per il cambio di residenza?", "experts": ["pratiche"]}
+{"text": "Come si rinnova la patente?", "experts": ["pratiche"]}
+{"text": "Mi spieghi cos'è lo SPID?", "experts": ["pratiche"]}
+{"text": "Scrivi una PEC al comune", "experts": ["pratiche"]}
+{"text": "Come recedo dal contratto internet?", "experts": ["pratiche"]}
+{"text": "Cosa serve per il bonus asilo nido?", "experts": ["pratiche"]}
+{"text": "Insegnami le basi di Kotlin", "experts": ["istruzione"]}
+{"text": "Fammi delle domande sul passato prossimo in inglese", "experts": ["istruzione"]}
+{"text": "Aiuta mia figlia con la storia dei Romani", "experts": ["istruzione"]}
+{"text": "Voglio prepararmi per l'esame di statistica", "experts": ["istruzione"]}
+{"text": "Spiegami le derivate passo passo", "experts": ["istruzione"]}
+{"text": "Creami un percorso per imparare il machine learning", "experts": ["istruzione"]}
+{"text": "Ripassiamo le schede di Flutter", "experts": ["istruzione"]}
+{"text": "Come funzionano gli stream in Dart?", "experts": ["istruzione"]}
+{"text": "Quiz di geografia per mio figlio", "experts": ["istruzione"]}
+{"text": "Voglio studiare lo spagnolo", "experts": ["istruzione"]}
+{"text": "Voglio costruire una stazione meteo con Arduino", "experts": ["officina"]}
+{"text": "Che batteria uso per un dispositivo indossabile?", "experts": ["officina"]}
+{"text": "Come collego il MAX30102 all'ESP32?", "experts": ["officina"]}
+{"text": "Mi servono i componenti per un sensore di umidità per le piante", "experts": ["officina"]}
+{"text": "Ho comprato il display OLED, segnalo", "experts": ["officina"]}
+{"text": "Aggiorna il firmware del progetto", "experts": ["officina"]}
+{"text": "Facciamo un progetto di domotica per accendere le luci", "experts": ["officina"]}
+{"text": "Quanto costa in tutto il bracciale?", "experts": ["officina"]}
+{"text": "Prossimo passo del progetto della stazione meteo", "experts": ["officina"]}
+{"text": "Disegnami lo schema dei collegamenti", "experts": ["officina"]}
+{"text": "Voglio stampare in 3D il case del bracciale", "experts": ["officina"]}
+{"text": "Che microcontrollore scelgo per un progetto a batteria?", "experts": ["officina"]}
+{"text": "Lo stato dei container", "experts": ["devops"]}
+{"text": "Ci sono errori nei log di alfred?", "experts": ["devops"]}
+{"text": "Quanta RAM sta usando il server?", "experts": ["devops"]}
+{"text": "La CI di GitHub è passata?", "experts": ["devops"]}
+{"text": "Riavvia il backend", "experts": ["devops"]}
+{"text": "Non controllare più il container di test", "experts": ["devops"]}
+{"text": "Ci sono issue assegnate a me?", "experts": ["devops"]}
+{"text": "Il certificato del dominio scade?", "experts": ["devops"]}
+{"text": "Il sito è raggiungibile?", "experts": ["devops"]}
+{"text": "Quante richieste sospette ci sono state stanotte?", "experts": ["devops"]}
+{"text": "Trovami un ristorante per venerdì e segnalo in calendario", "experts": ["concierge", "agenda"]}
+{"text": "Fammi la dieta e la scheda di allenamento per dimagrire", "experts": ["nutritionist", "personal_trainer"]}
+{"text": "Cerca un'ora libera e manda un invito via email a Marta", "experts": ["agenda", "comunicazioni"]}
+{"text": "Disegnami lo schema dei collegamenti del bracciale", "experts": ["officina"]}
+{"text": "Fammi il disegno quotato della custodia", "experts": ["officina"]}
+{"text": "Mi fai il disegno del progetto della mensola?", "experts": ["officina"]}
+{"text": "Calcola la freccia di una trave IPE 200 appoggiata di 5 metri con 10 kN/m", "experts": ["meccanica"]}
+{"text": "Che diametro deve avere un albero che trasmette 7,5 kW a 1450 giri?", "experts": ["meccanica"]}
+{"text": "Quanto carico regge una mensola in acciaio S235 a sbalzo di 1,2 m?", "experts": ["meccanica"]}
+{"text": "Spiegami il carico critico di Eulero", "experts": ["meccanica"]}
+{"text": "Verifica a taglio di due bulloni M10 con 15 kN", "experts": ["meccanica"]}
+{"text": "Che spessore serve per un serbatoio d'aria a 8 bar di diametro 300 mm?", "experts": ["meccanica"]}
+{"text": "Quanto si allunga una barra di alluminio di 2 metri se la temperatura sale di 40 gradi?", "experts": ["meccanica"]}
+{"text": "Differenza tra tensione di snervamento e di rottura", "experts": ["meccanica"]}
+{"text": "Calcola il momento d'inerzia di un tubolare 40x40x2", "experts": ["meccanica"]}
+{"text": "Come si dimensiona una molla di compressione?", "experts": ["meccanica"]}
+{"text": "Il ripiano in legno di 80 cm della libreria si inflette troppo con i libri?", "experts": ["meccanica"]}
+{"text": "Calcola le reazioni vincolari di una trave appoggiata con un carico a un terzo", "experts": ["meccanica"]}
+{"text": "Che coppia serve per far girare la ruota del robot con 2 kg a 0,5 m/s?", "experts": ["meccanica"]}
+{"text": "La staffa stampata in PETG per il bracciale regge se cade da un metro?", "experts": ["meccanica"]}

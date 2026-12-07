@@ -1,0 +1,17 @@
+# Blocco per il Caddyfile esistente (/opt/practiko/Caddyfile)
+alfred-ai-be.duckdns.org {
+	# Solo i due indirizzi che servono all'app; tutto il resto (bot che cercano .env, .git, wp-admin…)
+	# viene chiuso da Caddy senza arrivare ad Alfred. /health resta interno (healthcheck di Docker).
+	@alfred path /ws/agent /oauth/google/callback
+	handle @alfred {
+		reverse_proxy alfred_backend:8000
+	}
+	handle {
+		abort
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

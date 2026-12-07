@@ -1,0 +1,7 @@
+.env
+*.sqlite
+*.sqlite3
+*.sqlite-*
+__pycache__/
+.pytest_cache/
+secrets/*.json

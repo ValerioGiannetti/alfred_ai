@@ -1,0 +1,29 @@
+@"
+# Segreti
+.env
+.env.*
+!.env.example
+
+# Python (backend)
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Flutter / Dart
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Android
+.gradle/
+local.properties
+*.jks
+*.keystore
+
+# IDE
+.idea/
+.vscode/
+*.iml
+"@ | Out-File -Encoding utf8 .gitignore
