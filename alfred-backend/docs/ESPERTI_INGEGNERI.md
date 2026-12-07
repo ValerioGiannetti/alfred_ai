@@ -108,7 +108,8 @@ Il router manda all'esperto **meccanica** le richieste di calcolo e verifica ("q
 trave?", "che diametro per un albero da 5 kW?", "regge la mensola con 50 kg?"). Dopo aver aggiunto l'esperto,
 riaddestra il router locale perché impari la nuova etichetta:
 ```bash
-docker exec alfred_backend python scripts/train_router.py --report
+docker exec alfred_backend python scripts/train_router.py            # addestra, misura e salva
+docker exec alfred_backend python scripts/train_router.py --report   # dopo qualche giorno: come va in shadow
 ```
 
 Cosa fa l'esperto, per regola (la skill):

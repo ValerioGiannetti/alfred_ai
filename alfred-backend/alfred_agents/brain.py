@@ -386,6 +386,8 @@ class GroqBrain:
         # strict se il modello lo supporta): niente piani enormi dentro una chiamata di funzione, che con
         # alcuni modelli (Qwen su Groq) esce troncata o malformata ("tool_use_failed").
         self.agents = {}
+        self._tools = tools           # per gli agenti "di riserva" creati al primo errore (_steady_agent)
+        self._steady: dict[tuple[str, str], Any] = {}
         for name, skill in registry.experts.items():
             # tool tolleranti: True/"3"/'["a"]' scritti "alla Python" non fanno più fallire la chiamata su Groq
             self.agents[name] = create_agent(self.worker, tools=lenient_tools(tools.get(name, [])),
@@ -420,17 +422,52 @@ class GroqBrain:
                           # vLLM passa questi argomenti al template di chat del modello (Qwen3.5: enable_thinking)
                           extra_body={"chat_template_kwargs": {"enable_thinking": thinking}})
 
+    def _steady_agent(self, name: str, model: str):
+        """Stesso esperto (prompt e tool) su un modello a temperatura bassa: le chiamate ai tool malformate
+        ("tool_use_failed", spesso con token spuri dopo la chiamata) nascono quasi sempre dal campionamento."""
+        key = (name, model)
+        if key not in self._steady:
+            from langchain.agents import create_agent
+            from langchain_groq import ChatGroq
+            kw: dict[str, Any] = {}
+            if model == self.settings.model:
+                if self.settings.reasoning_format:
+                    kw["reasoning_format"] = self.settings.reasoning_format
+                if self.settings.reasoning_effort:
+                    kw["reasoning_effort"] = self.settings.reasoning_effort
+            llm = ChatGroq(model=model, temperature=0.1, max_tokens=self.settings.max_tokens, max_retries=2, **kw)
+            skill = self.registry.skills.get(name)
+            prompt = skill.prompt if skill is not None else self.registry.orchestrator.prompt
+            self._steady[key] = create_agent(llm, tools=lenient_tools(self._tools.get(name, [])),
+                                             system_prompt=prompt, name=name)
+        return self._steady[key]
+
     async def _invoke_agent(self, agent, msgs: list[BaseMessage], name: str) -> dict:
         try:
             return await agent.ainvoke({"messages": msgs})
         except Exception as e:  # noqa: BLE001
             if "tool_use_failed" not in str(e):
                 raise
-            # chiamata a un tool malformata: un secondo tentativo con un promemoria sul formato
-            log.warning("Esperto %s: chiamata a un tool non valida, riprovo (%s)", name, str(e)[:200])
-            hint = SystemMessage(content="Nelle chiamate ai tool usa JSON valido: booleani true/false minuscoli, "
-                                         "numeri senza virgolette, liste come array JSON.")
-            return await agent.ainvoke({"messages": [hint, *msgs]})
+            first = e
+        # chiamata a un tool malformata: altri tentativi a temperatura bassa, con un promemoria sul formato,
+        # poi (se configurato) sul modello di riserva GROQ_TOOL_FALLBACK_MODEL
+        hint = SystemMessage(content="Nelle chiamate ai tool usa JSON valido: booleani true/false minuscoli, "
+                                     "numeri senza virgolette, liste come array JSON. Dopo la chiamata non "
+                                     "scrivere altro.")
+        models = [self.settings.model, self.settings.model]
+        if getattr(self.settings, "tool_fallback_model", ""):
+            models[-1] = self.settings.tool_fallback_model
+        last: Exception = first
+        for i, model in enumerate(models, 2):
+            log.warning("Esperto %s: chiamata a un tool non valida, tentativo %d su %s (%s)", name, i, model,
+                        str(last)[:200])
+            try:
+                return await self._steady_agent(name, model).ainvoke({"messages": [hint, *msgs]})
+            except Exception as e:  # noqa: BLE001
+                if "tool_use_failed" not in str(e):
+                    raise
+                last = e
+        raise last
 
     async def _run_with_fallback(self, name: str, groq_agent, msgs: list[BaseMessage]) -> tuple[dict, str]:
         """Prima il modello locale (se configurato per questo esperto), poi Groq. Ritorna (risultato, modello)."""

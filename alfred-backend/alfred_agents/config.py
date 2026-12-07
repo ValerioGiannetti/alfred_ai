@@ -20,6 +20,8 @@ class Settings:
     # --- Groq ---
     # Modello per gli esperti (testi e piani) e modello per le decisioni veloci (router, estrazione memoria).
     model: str = field(default_factory=lambda: os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"))
+    # modello di riserva quando il principale sbaglia ripetutamente le chiamate ai tool (vuoto = nessuno)
+    tool_fallback_model: str = field(default_factory=lambda: os.getenv("GROQ_TOOL_FALLBACK_MODEL", "").strip())
     fast_model: str = field(default_factory=lambda: os.getenv("GROQ_FAST_MODEL") or os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"))
     # Parametri di ragionamento: per default dal profilo del modello (model_profiles.py), così si cambia
     # modello cambiando solo il nome. Override nel .env: "auto" = profilo, vuoto = non inviare.
