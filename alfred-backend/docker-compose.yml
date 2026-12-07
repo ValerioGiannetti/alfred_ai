@@ -9,7 +9,9 @@
 # alla rete di Caddy (web-network), così Caddy lo raggiunge per nome.
 services:
   alfred:
-    image: valeriogiannetti/alfred_backend:${ALFRED_TAG:-3.0.1}
+    build: .
+    pull_policy: build   # l'immagine si costruisce sempre qui, non si cerca su Docker Hub
+    image: alfred-backend:latest
     container_name: alfred_backend
     restart: unless-stopped
     env_file: .env
@@ -50,7 +52,9 @@ services:
   # arXiv, OpenStax, i tuoi file), le pulisce e le mette nella biblioteca. Stessa immagine di Alfred.
   # Subito, a mano:  docker compose run --rm corpus python scripts/corpus_update.py
   corpus:
-    image: valeriogiannetti/alfred_backend:${ALFRED_TAG:-3.0.1}
+    build: .          # stessa immagine di "alfred", costruita qui (non viene scaricata da Docker Hub)
+    pull_policy: build
+    image: alfred-backend:latest
     container_name: alfred_corpus
     restart: unless-stopped
     env_file: .env
@@ -64,8 +68,7 @@ services:
       - qdrant
       - alfred
     networks:
-      - alfred
-      - web           # deve scaricare da Internet
+      - alfred        # basta questa: la rete privata esce già su Internet; Caddy non serve
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }

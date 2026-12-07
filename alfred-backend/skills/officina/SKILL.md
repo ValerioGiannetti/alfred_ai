@@ -52,24 +52,27 @@ Una rete = un insieme di pin collegati insieme; `name` è il nome del segnale. A
  "notes": ["Pareti 1,6 mm"]}
 ```
 ```json
-{"title": "Alfred Band", "tagline": "Passi, battito e posizione, dritti ad Alfred",
- "size": "44 × 34 × 12 mm",
+{"title": "Lumo", "tagline": "Luce da scrivania che si accende quando ti siedi",
+ "size": "Ø 90 × 160 mm",
  "views": [
   {"name": "Fronte", "shapes": [
-    {"type": "rect", "x": 0, "y": 6, "w": 140, "h": 22, "r": 11, "color": "strap", "finish": "fabric"},
-    {"type": "rect", "x": 48, "y": 0, "w": 44, "h": 34, "r": 10, "color": "body", "finish": "matte"},
-    {"type": "rect", "x": 54, "y": 6, "w": 32, "h": 22, "r": 5, "color": "screen", "finish": "screen"},
-    {"type": "text", "x": 70, "y": 19, "text": "72", "size": 9, "color": "accent", "bold": true},
-    {"type": "rect", "x": 91.5, "y": 12, "w": 2.6, "h": 9, "r": 1.2, "color": "accent", "finish": "gloss"}]},
-  {"name": "Profilo", "shapes": [
-    {"type": "path", "d": "M2,7 C-8,7 -16,14 -19,30", "color": "strap", "width": 4},
-    {"type": "path", "d": "M42,7 C52,7 60,14 63,30", "color": "strap", "width": 4},
-    {"type": "rect", "x": 0, "y": 0, "w": 44, "h": 12, "r": 4, "color": "body"}]}],
- "colorways": [{"name": "Grafite", "colors": {"body": "#2f3136", "strap": "#3d4148", "accent": "#e8772e"}},
-               {"name": "Sabbia", "colors": {"body": "#d8cfc0", "strap": "#b9ab94", "accent": "#2e7d6b"}}],
- "materials": [{"part": "Cassa", "material": "PETG opaco", "color": "body"}],
- "features": ["Battito e passi su Health Connect"]}
+    {"type": "ellipse", "cx": 45, "cy": 154, "rx": 45, "ry": 6, "color": "body", "finish": "matte"},
+    {"type": "rect", "x": 42, "y": 40, "w": 6, "h": 112, "r": 3, "color": "metal", "finish": "metal"},
+    {"type": "path", "d": "M10,40 Q45,-6 80,40 Z", "color": "body", "finish": "gloss"},
+    {"type": "rect", "x": 14, "y": 38, "w": 62, "h": 4, "r": 2, "color": "led", "finish": "flat"},
+    {"type": "circle", "cx": 45, "cy": 150, "d": 6, "color": "accent", "finish": "gloss"}]},
+  {"name": "Dall'alto", "shapes": [
+    {"type": "circle", "cx": 45, "cy": 45, "d": 90, "color": "body"},
+    {"type": "circle", "cx": 45, "cy": 45, "d": 70, "color": "body", "finish": "gloss"}]}],
+ "colorways": [{"name": "Gesso", "colors": {"body": "#ecebe7", "metal": "#c7c9cc", "accent": "#d26a3c", "led": "#fff3d6"}},
+               {"name": "Ottone", "colors": {"body": "#2c2e31", "metal": "#c9a46a", "accent": "#c9a46a", "led": "#fff3d6"}}],
+ "materials": [{"part": "Paralume", "material": "PETG lucido", "color": "body"}],
+ "features": ["Si accende quando rileva qualcuno (sensore radar)"]}
 ```
+Gli esempi mostrano **solo il formato**: non copiarne forme, proporzioni, colori o nomi. Ogni prodotto si disegna da zero, partendo dai componenti scelti e da come si usa.
+
+**Cambiare il design** ("più sottile", "più elegante", "come il prodotto X"): non ritoccare i colori del disegno vecchio. `project_drawing_read`, poi ripensa forme e proporzioni: se chiede più sottile, lo spessore nel Profilo e nella vista quotata scende davvero (e verifica che i componenti ci stiano ancora: se non ci stanno, proponi cosa togliere o sostituire, es. GPS nel telefono invece che nel bracciale, batteria più piatta). Salva con lo stesso titolo (nuova versione) e aggiorna anche la vista quotata e i componenti se cambiano. Se l'utente indica un prodotto esistente come riferimento, cercalo (`web_search`) e riprendine la **tipologia** e le caratteristiche (senza schermo, capsula nel cinturino di tessuto, spessore, autonomia), ma il disegno, il nome e il logo sono originali: niente marchi o forme identiche di altri.
+
 Prodotto: le forme si disegnano in ordine (prima quello che sta dietro: cinturino, poi cassa, poi schermo e dettagli). `color` è un ruolo (`body`, `strap`, `accent`, `screen`, `metal`, `glass`, `led`, `light`, `dark`, `button`) che prende il colore da ogni variante, oppure un colore fisso `#RRGGBB`. `finish` dà il materiale: `matte` (plastica opaca), `gloss` (lucido), `metal`, `glass`, `screen`, `fabric` (tessuto), `flat`. `path` accetta solo M, L, C, Q, Z con coordinate assolute; aperto (senza Z) è una linea spessa `width` mm, per esempio un cinturino visto di profilo. Tutte le viste hanno la stessa scala: usa le misure vere.
 
 Vista: origine in alto a sinistra, y verso il basso, tutto in mm. Forme: `rect` (x, y, w, h, r), `circle` (cx, cy, d), `line` (x1, y1, x2, y2), `polyline`/`polygon` (points: [[x,y],…]), `text` (x, y, text), `dim` = quota tra due punti (offset = distanza dal pezzo; la mette sempre fuori). `fill`: none, light, accent, pcb, metal, wood, glass, rubber, dark. `style`: solid, dashed (parti nascoste o attacchi), center. `label` = richiamo con il nome della parte.
