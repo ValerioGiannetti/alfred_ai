@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import zipfile
 from datetime import datetime
 
@@ -26,6 +27,8 @@ SETTINGS = {
     "tpu": {"ugello": "220–235 °C", "piano": "40–50 °C", "nota": "flessibile (cinturini, guarnizioni): stampa lenta"},
     "pa": {"ugello": "250–270 °C", "piano": "70–90 °C", "nota": "nylon: tenace; filamento da tenere asciutto"},
 }
+
+log = logging.getLogger(__name__)
 
 
 def _rotation_for(name: str) -> np.ndarray:
@@ -208,7 +211,10 @@ def build(meshes, info: dict, title: str, subtitle: str, files: dict[str, bytes]
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name, m in parts:
             z.writestr(f"{name}_stampa.stl", m.export(file_type="stl"))
-        z.writestr("tutti_i_pezzi.3mf", plate(parts).export(file_type="3mf"))
+        try:   # il 3MF (trimesh) ha bisogno di lxml: se manca, il pacchetto resta valido senza
+            z.writestr("tutti_i_pezzi.3mf", plate(parts).export(file_type="3mf"))
+        except Exception:  # noqa: BLE001
+            log.exception("3MF non creato: il pacchetto di stampa esce senza tutti_i_pezzi.3mf")
         z.writestr("scheda_stampa.pdf", sheet)
         if "assieme.step" in files:
             z.writestr("assieme.step", files["assieme.step"])
