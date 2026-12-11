@@ -18,6 +18,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .plans import DAY_IT, DAYS
+from .skills import address_line
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +60,7 @@ class BriefingBuilder:
         data: dict[str, Any] = {"kind": kind, "now": now.strftime("%Y-%m-%d %H:%M"), "tz": tz,
                                 "target_day": f"{DAY_IT[DAYS[target.weekday()]]} {target.isoformat()}",
                                 "target": target.isoformat(),
-                                "name": profile.get("name")}
+                                "name": profile.get("name"), "address": address_line(profile)}
         tasks = {
             "weather": self._weather(user_id, profile, tz, target),
             "events": self._events(user_id, target, z),
@@ -212,7 +213,9 @@ def briefing_text(data: dict[str, Any]) -> str:
     if is_tomorrow:
         lines.append(f"Meteo, agenda, programma e ripasso qui sotto sono di DOMANI ({long_day(target)}), "
                      "non di oggi: niente di quell'elenco è già successo. Solo le righe \"oggi\" riguardano oggi.")
-    if data.get("name"):
+    if data.get("address"):
+        lines.append(f"Come rivolgerti: {data['address']}")
+    elif data.get("name"):
         lines.append(f"Nome dell'utente: {data['name']}")
     w = data.get("weather")
     if w:

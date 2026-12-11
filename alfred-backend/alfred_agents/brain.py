@@ -202,6 +202,54 @@ class Brain(Protocol):
 
 
 # ---------------------------------------------------------------------------
+# Progetti dell'Officina: parole che li indicano senza dubbi. Un progetto su battito, passi o sonno (un bracciale,
+# un sensore cardiaco) parla di salute ma è un oggetto da costruire: va all'Officina, non al Personal Trainer.
+# ---------------------------------------------------------------------------
+PROJECT_CUE = re.compile(r"\b(?:progett[oi]|officina|firmware|esp32|arduino|pcb|stampa(?:re|nte)? 3d|modell[oi] 3d|"
+                         r"cad|prototip\w*|distinta base|bionny)\b", re.I)
+_BODY_CUE = re.compile(r"\b(?:corpo|scansion\w*|avatar|grass[oa]|massa magra|addominali|fisico)\b", re.I)
+_TRAINING_CUE = re.compile(r"\b(?:scheda|allenament\w*|eserciz\w*|ripetizion\w*|palestra|workout|corsa|"
+                           r"programma di allenamento|massa muscolare|dimagr\w*|dieta|calori\w*|pasti?)\b", re.I)
+_HEALTH = {"personal_trainer", "nutritionist"}
+
+
+def project_guard(text: str, route: "Route", experts: set[str]) -> "Route":
+    """Se il messaggio parla chiaramente di un progetto e lo smistamento ha scelto solo Personal Trainer o
+    Nutrizionista, il messaggio va all'Officina (o anche all'Officina, se parla davvero anche di allenamento)."""
+    if "officina" not in experts or not text or not PROJECT_CUE.search(text):
+        return route
+    if _BODY_CUE.search(text) and not re.search(r"\bprogett", text, re.I):
+        return route                     # "il mio corpo in 3D", "scansione": è il Personal Trainer
+    chosen = [a.expert for a in route.assignments]
+    if "officina" in chosen:
+        return route
+    if not chosen or set(chosen) <= _HEALTH:
+        keep = [a for a in route.assignments if _TRAINING_CUE.search(text)]
+        log.info("Smistamento corretto: progetto → officina (era %s)", chosen or "alfred")
+        return Route(assignments=[*keep, Assignment(expert="officina", task=text)])
+    return route
+
+
+_MOVE_CUE = re.compile(r"\b(?:spost\w*|anticip\w*|posticip\w*|rimand\w*|cambi\w* (?:giorno|orario|ora)|"
+                       r"non (?:posso|riesco)|salt\w*)\b", re.I)
+_SESSION_CUE = re.compile(r"\b(?:allenament\w*|palestra|workout|sessione|scheda|corsa|pesi|leg day|upper|lower)\b", re.I)
+
+
+def training_guard(text: str, route: "Route", experts: set[str]) -> "Route":
+    """Spostare un allenamento del programma si fa sulla SCHEDA (Personal Trainer), non in calendario: se lo
+    smistamento ha scelto solo l'Agenda, passa al Personal Trainer."""
+    if "personal_trainer" not in experts or not text or not (_MOVE_CUE.search(text) and _SESSION_CUE.search(text)):
+        return route
+    chosen = [a.expert for a in route.assignments]
+    if "personal_trainer" in chosen:
+        return route
+    if not chosen or set(chosen) <= {"agenda"}:
+        log.info("Smistamento corretto: spostare un allenamento → personal_trainer (era %s)", chosen or "alfred")
+        return Route(assignments=[Assignment(expert="personal_trainer", task=text)])
+    return route
+
+
+# ---------------------------------------------------------------------------
 # Composizione dei messaggi (ordine pensato per la cache dei prefissi di Groq)
 #   [system: skill, statica] → [cronologia, cresce in coda] → [ultimo messaggio + contesto del turno]
 # ---------------------------------------------------------------------------
@@ -291,8 +339,9 @@ class StructuredFormatter:
             if prof.fast_reasoning_effort:  # niente ragionamento: deve solo trascrivere in JSON
                 kwargs["reasoning_effort"] = prof.fast_reasoning_effort
             # un piano di 7 giorni in JSON può superare gli 8k token
+            from .usage import meter
             llm = ChatGroq(model=settings.model, temperature=0.2, max_tokens=max(settings.max_tokens, 14000),
-                           max_retries=2, **kwargs)
+                           max_retries=2, **kwargs, **meter("formattazione"))
         self.llm = llm
 
     async def parse(self, model, messages: list[BaseMessage]):
@@ -356,6 +405,23 @@ def _json_block(text: str) -> str:
 # Implementazione con Groq
 # ---------------------------------------------------------------------------
 
+class _Robust:
+    """Output strutturato via function calling, con ripiego su json_schema se la chiamata esce malformata."""
+
+    def __init__(self, primary, formatter: StructuredFormatter, model):
+        self.primary, self.formatter, self.model = primary, formatter, model
+
+    async def ainvoke(self, msgs):
+        try:
+            return await self.primary.ainvoke(msgs)
+        except Exception as e:  # noqa: BLE001
+            if "tool_use_failed" not in str(e):
+                raise
+            log.info("%s: chiamata di funzione malformata, ripiego su json_schema (%s)", self.model.__name__,
+                     str(e)[:160])
+            return await self.formatter.parse(self.model, list(msgs))
+
+
 class GroqBrain:
     def __init__(self, settings, registry, tools: dict[str, list]):
         from langchain.agents import create_agent
@@ -369,18 +435,25 @@ class GroqBrain:
             worker_kwargs["reasoning_format"] = settings.reasoning_format
         if settings.reasoning_effort:
             worker_kwargs["reasoning_effort"] = settings.reasoning_effort
+        from .usage import meter
         self.worker = ChatGroq(model=settings.model, temperature=settings.temperature,
-                               max_tokens=settings.max_tokens, max_retries=3, **worker_kwargs)
+                               max_tokens=settings.max_tokens, max_retries=3, **worker_kwargs, **meter())
         fast_kwargs: dict[str, Any] = {}
         if settings.fast_reasoning_effort:
             fast_kwargs["reasoning_effort"] = settings.fast_reasoning_effort
-        self.fast = ChatGroq(model=settings.fast_model, temperature=0, max_tokens=2048, max_retries=2, **fast_kwargs)
+        self.fast = ChatGroq(model=settings.fast_model, temperature=0, max_tokens=2048, max_retries=2, **fast_kwargs,
+                             **meter("smistamento"))
 
         # nomi degli esperti elencati nello schema; refusi ed etichette li corregge route_model, i nomi
         # irriconoscibili li scarta route() (con un secondo tentativo se non resta nessun esperto)
         self.route_model = route_model(list(registry.experts), {n: sk.label for n, sk in registry.experts.items()})
-        self.router = self.fast.with_structured_output(self.route_model)
-        self.learner = self.fast.with_structured_output(Learned)
+        # output strutturato con una chiamata di funzione; se il modello la sbaglia (Qwen su Groq: nome della
+        # funzione in minuscolo, XML rotto → "tool_use_failed") ripiega su json_schema, senza tool
+        from model_profiles import profile_for
+        fast_fmt = StructuredFormatter(settings, llm=self.fast)
+        fast_fmt.strict = profile_for(settings.fast_model).strict_json
+        self.router = _Robust(self.fast.with_structured_output(self.route_model), fast_fmt, self.route_model)
+        self.learner = _Robust(self.fast.with_structured_output(Learned), fast_fmt, Learned)
         # Gli esperti lavorano con i loro tool e scrivono la risposta in testo. Per nutrizione e allenamento
         # la risposta viene poi convertita in ExpertOut da un "formatter" con output strutturato (json_schema,
         # strict se il modello lo supporta): niente piani enormi dentro una chiamata di funzione, che con
@@ -415,8 +488,11 @@ class GroqBrain:
     def local_llm(self, adapter: str):
         """Client OpenAI-compatibile verso vLLM: il nome del modello sceglie l'adattatore LoRA."""
         from langchain_openai import ChatOpenAI
+
+        from .usage import meter
         thinking = bool(getattr(self.settings, "local_llm_thinking", False))
         return ChatOpenAI(base_url=self.settings.local_llm_url, api_key=self.settings.local_llm_key, model=adapter,
+                          **meter(provider="locale"),
                           temperature=self.settings.temperature, timeout=self.settings.local_llm_timeout,
                           max_retries=0,
                           # vLLM passa questi argomenti al template di chat del modello (Qwen3.5: enable_thinking)
@@ -435,7 +511,9 @@ class GroqBrain:
                     kw["reasoning_format"] = self.settings.reasoning_format
                 if self.settings.reasoning_effort:
                     kw["reasoning_effort"] = self.settings.reasoning_effort
-            llm = ChatGroq(model=model, temperature=0.1, max_tokens=self.settings.max_tokens, max_retries=2, **kw)
+            from .usage import meter
+            llm = ChatGroq(model=model, temperature=0.1, max_tokens=self.settings.max_tokens, max_retries=2, **kw,
+                           **meter())
             skill = self.registry.skills.get(name)
             prompt = skill.prompt if skill is not None else self.registry.orchestrator.prompt
             self._steady[key] = create_agent(llm, tools=lenient_tools(self._tools.get(name, [])),
@@ -496,13 +574,23 @@ class GroqBrain:
         last = history[-1] if history else None
         if isinstance(last, HumanMessage) and needs_no_expert(str(last.content)):
             return Route(assignments=[])
+        route = await self._route_inner(history, ctx, last)
+        text = str(last.content) if isinstance(last, HumanMessage) else ""
+        experts = set(self.registry.experts)
+        return training_guard(text, project_guard(text, route, experts), experts)
+
+    async def _route_inner(self, history, ctx, last) -> Route:
         text = str(last.content) if isinstance(last, HumanMessage) else ""
         prev = next((m for m in reversed(list(history)[:-1]) if isinstance(m, AIMessage) and m.content), None)
         after_question = prev is not None and str(prev.content).rstrip().endswith("?")
         local = None
         if text and self.local_router is not None and self.local_router.active:
             local = await self.local_router.predict(text, after_question)
-            if local is not None and local.confident and self.local_router.decides:
+            if (local is not None and local.confident and self.local_router.decides
+                    and project_guard(text, Route(assignments=[Assignment(expert=e, task=text)
+                                                               for e in local.experts]),
+                                      set(self.registry.experts)).assignments
+                    == [Assignment(expert=e, task=text) for e in local.experts]):
                 await self._log_route(text, local.experts, "local", local, after_question)
                 log.info("Router locale: %s (%.2f)", local.experts or "alfred", local.confidence)
                 return Route(assignments=[Assignment(expert=e, task=text) for e in local.experts])
@@ -518,6 +606,8 @@ class GroqBrain:
                     "Nessun esperto SOLO per saluti, ringraziamenti, domande di cultura generale o chiarimenti su una "
                     "risposta già data. Se bisogna cercare, trovare, prenotare, consigliare un posto, leggere o "
                     "modificare dati dell'utente (agenda, posta, piani, spesa, viaggi…) serve l'esperto adatto.")
+        from .review import lessons_for
+        system += lessons_for("router")   # lezioni sullo smistamento approvate dall'utente (revisione notturna)
         msgs = [SystemMessage(content=system),
                 *with_turn_context(render_history(history, self.labels, 8), ctx)]
         try:

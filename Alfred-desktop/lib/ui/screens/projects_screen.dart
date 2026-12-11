@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../widgets/cards.dart';
 import '../widgets/common.dart';
 import '../widgets/markdown.dart';
+import '../widgets/model3d.dart';
 
 const _partStatus = ['da comprare', 'ordinato', 'preso'];
 const _projStatus = {
@@ -228,6 +229,28 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
               ),
             ),
           const SizedBox(height: 18),
+          if (p.objs('models').isNotEmpty) ...[
+            Panel(
+              title: 'Modelli 3D',
+              child: Wrap(
+                spacing: 14,
+                runSpacing: 14,
+                children: [
+                  for (final m in p.objs('models'))
+                    ModelCard(
+                      st,
+                      m,
+                      onDelete: () => st.projectUpdate({
+                        'op': 'cad_delete',
+                        'projectId': pid,
+                        'itemId': m.i('id'),
+                      }),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+          ],
           Panel(
             title: 'Disegni',
             child: drawings.isEmpty

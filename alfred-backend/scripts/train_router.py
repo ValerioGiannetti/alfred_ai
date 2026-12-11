@@ -59,6 +59,10 @@ def skill_examples(skills_dir: Path, experts: set[str]) -> list[dict]:
 
 async def load_data(settings: Settings, experts: set[str], eval_texts: set[str]) -> list[dict]:
     data = [{**json.loads(line), "src": "seed"} for line in SEED.read_text(encoding="utf-8").splitlines() if line.strip()]
+    learned = Path(settings.db_path).parent / "router_seed_learned.jsonl"   # dalla revisione notturna (review.py)
+    if learned.exists():
+        data += [{**json.loads(line), "src": "learned"} for line in learned.read_text(encoding="utf-8").splitlines()
+                 if line.strip()]
     data += skill_examples(settings.skills_dir, experts)
     rows = await read_log(settings)
     latest: dict[str, dict] = {}

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<!-- Ologramma di un disegno (SVG) dell'Officina: pannello luminoso che fluttua e oscilla in 3D, con HUD.
+     ?src=…svg  &title=…  &kind=prodotto|vista|blocchi|collegamenti                                         -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Roboto Mono", monospace;
+               background: radial-gradient(ellipse at 50% 85%, #0b2a3d 0%, #050b14 55%, #02050a 100%); }
+  #stage { position: absolute; inset: 0; perspective: 1100px; display: flex; align-items: center; justify-content: center; }
+  #panel { position: relative; width: 86vw; max-width: 900px; transform-style: preserve-3d;
+           animation: sway 9s ease-in-out infinite, rise 1.6s ease-out 1; }
+  @keyframes sway { 0%, 100% { transform: rotateY(-22deg) rotateX(8deg) translateY(-6px); }
+                    50% { transform: rotateY(22deg) rotateX(4deg) translateY(6px); } }
+  @keyframes rise { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+  #panel img { width: 100%; display: block;
+               /* disegno su bianco → linee azzurre luminose su trasparente */
+               filter: invert(1) sepia(1) saturate(6) hue-rotate(155deg) brightness(1.15) contrast(1.2)
+                       drop-shadow(0 0 4px rgba(95, 227, 255, .9)) drop-shadow(0 0 14px rgba(60, 180, 255, .45));
+               mix-blend-mode: screen; opacity: .95; }
+  /* cornice del pannello */
+  #panel::before { content: ""; position: absolute; inset: -10px; border: 1px solid rgba(95, 227, 255, .45);
+                   box-shadow: 0 0 18px rgba(95, 227, 255, .25) inset, 0 0 18px rgba(95, 227, 255, .2); }
+  #reflection { position: absolute; left: 0; right: 0; top: 100%; height: 40%; overflow: hidden; opacity: .1;
+                transform: scaleY(-1); -webkit-mask-image: linear-gradient(to top, #000, transparent);
+                mask-image: linear-gradient(to top, #000, transparent); margin-top: 24px; }
+  #reflection img { width: 100%; }
+  #sweep { position: absolute; left: -10px; right: -10px; height: 14%; pointer-events: none;
+           background: linear-gradient(to bottom, transparent, rgba(150, 240, 255, .22), transparent);
+           animation: sweep 3.8s linear infinite; }
+  @keyframes sweep { from { top: -15%; } to { top: 100%; } }
+  #scan { position: absolute; inset: 0; pointer-events: none;
+          background: repeating-linear-gradient(to bottom, rgba(120,230,255,.05) 0 1px, transparent 1px 4px); }
+  .hud { position: absolute; color: #8feaff; text-shadow: 0 0 6px #2bc4ff; font-size: 11px; letter-spacing: .14em;
+         text-transform: uppercase; pointer-events: none; }
+  #title { top: 14px; left: 0; right: 0; text-align: center; font-size: 13px; letter-spacing: .3em; }
+  #title small { display: block; font-size: 9px; opacity: .6; margin-top: 3px; }
+  #status { bottom: 16px; left: 0; right: 0; text-align: center; font-size: 10px; opacity: .75; }
+  .corner { position: absolute; width: 22px; height: 22px; border: 0 solid #5fe3ff; opacity: .7; }
+  .tl { top: 8px; left: 8px; border-top-width: 2px; border-left-width: 2px; }
+  .tr { top: 8px; right: 8px; border-top-width: 2px; border-right-width: 2px; }
+  .bl { bottom: 8px; left: 8px; border-bottom-width: 2px; border-left-width: 2px; }
+  .br { bottom: 8px; right: 8px; border-bottom-width: 2px; border-right-width: 2px; }
+  .ring { position: absolute; left: 50%; bottom: -12vw; width: 70vw; max-width: 640px; aspect-ratio: 1;
+          transform: translateX(-50%) perspective(600px) rotateX(76deg); border-radius: 50%; border: 1px dashed rgba(95, 227, 255, .55);
+          box-shadow: 0 0 30px rgba(95, 227, 255, .25); animation: spin 14s linear infinite; }
+  .ring.b { width: 52vw; max-width: 470px; bottom: -6vw; border-style: solid; opacity: .5; animation-duration: 9s;
+            animation-direction: reverse; }
+  @keyframes spin { from { transform: translateX(-50%) perspective(600px) rotateX(76deg) rotateZ(0); }
+                    to { transform: translateX(-50%) perspective(600px) rotateX(76deg) rotateZ(360deg); } }
+  .glitch { animation: glitch .18s steps(2) 1 !important; }
+  @keyframes glitch { 0% { transform: translate(3px, 0); filter: hue-rotate(25deg); } 50% { transform: translate(-3px, 1px); } }
+</style>
+</head>
+<body>
+<div class="ring"></div><div class="ring b"></div>
+<div id="stage"><div id="panel"><img id="img" alt=""><div id="sweep"></div>
+  <div id="reflection"><img id="img2" alt=""></div></div></div>
+<div id="scan"></div>
+<div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+<div id="title" class="hud"></div>
+<div id="status" class="hud"></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const src = q.get("src");
+  document.getElementById("img").src = src;
+  document.getElementById("img2").src = src;
+  const kinds = { prodotto: "Design del prodotto", vista: "Vista quotata", blocchi: "Schema a blocchi",
+                  collegamenti: "Schema dei collegamenti" };
+  document.getElementById("title").innerHTML = (q.get("title") || "Disegno") +
+    "<small>A.L.F.R.E.D. · " + (kinds[q.get("kind")] || "Officina") + "</small>";
+  const st = document.getElementById("status");
+  const msg = "◈ PROIEZIONE OLOGRAFICA · TOCCA PER FERMARE ◈";
+  let k = 0; const iv = setInterval(() => { st.textContent = msg.slice(0, ++k); if (k >= msg.length) clearInterval(iv); }, 25);
+  const panel = document.getElementById("panel");
+  let paused = false;
+  document.body.addEventListener("click", () => {
+    paused = !paused; panel.style.animationPlayState = paused ? "paused" : "running";
+  });
+  setInterval(() => {
+    if (Math.random() < 0.4) { const s = document.getElementById("stage"); s.classList.remove("glitch");
+      void s.offsetWidth; s.classList.add("glitch"); }
+  }, 3500);
+</script>
+</body>
+</html>

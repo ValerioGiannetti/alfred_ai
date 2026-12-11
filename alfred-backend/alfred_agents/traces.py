@@ -98,6 +98,15 @@ class TraceStore:
             out.update({r[0]: int(r[1] or 0) for r in await cur.fetchall()})
         return out
 
+    async def mark_signal(self, user_id: str, trace_id: str, signal: str) -> bool:
+        """Segnale su una risposta (es. 'overclaim': diceva "fatto" ma l'azione aspettava conferma)."""
+        if not self.enabled:
+            return False
+        cur = await self.db.execute("UPDATE traces SET signal=? WHERE id=? AND user_id=? AND signal IS NULL",
+                                    (signal, trace_id, user_id))
+        await self.db.commit()
+        return cur.rowcount > 0
+
     async def mark_correction(self, user_id: str, text: str, now_ms: int | None = None) -> int:
         """Se `text` è una correzione, segna le risposte dell'ultimo turno dell'utente. Ritorna quante."""
         if not self.enabled or not CORRECTION.match(text or ""):

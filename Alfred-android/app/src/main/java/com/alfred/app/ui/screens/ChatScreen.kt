@@ -177,6 +177,45 @@ fun ChatScreen(vm: MainViewModel, padding: PaddingValues, onPushToTalk: () -> Un
             }
         }
 
+        // azioni fatte da sole grazie a un'autorizzazione permanente: si possono annullare da qui
+        val autoDone by vm.autoDone.collectAsStateWithLifecycle()
+        autoDone.forEach { a ->
+            com.alfred.app.ui.components.AutoDoneCard(a, onUndo = { vm.autonomyUndo(a.logId) },
+                onDismiss = { vm.dismissAutoDone(a.logId) },
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+        }
+
+        // il Tutor ha preparato il PDF del corso o una scheda di esercizi
+        val studyPdfs by vm.studyPdfs.collectAsStateWithLifecycle()
+        val pdfAction = rememberPdfAction(settings)
+        studyPdfs.forEach { pdf ->
+            StudyPdfCard(pdf, onOpen = { pdfAction(pdf, false) }, onShare = { pdfAction(pdf, true) },
+                onDismiss = { vm.dismissStudyPdf(pdf) }, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+        }
+
+        // l'Officina sta costruendo un modello 3D: ologramma "in costruzione", poi apertura del modello
+        val cad by vm.cadBuild.collectAsStateWithLifecycle()
+        val projectsData by vm.projects.collectAsStateWithLifecycle()
+        var openCad by remember { mutableStateOf<Pair<com.alfred.app.net.Project, com.alfred.app.net.ProjectModel>?>(null) }
+        AnimatedVisibility(visible = cad != null, enter = fadeIn(), exit = fadeOut()) {
+            cad?.let { c ->
+                val found = c.cadId?.let { id ->
+                    projectsData?.projects?.firstOrNull { it.id == c.projectId }?.let { p ->
+                        p.models.firstOrNull { it.id == id }?.let { p to it }
+                    }
+                }
+                com.alfred.app.ui.components.CadBuildCard(c,
+                    onOpen = found?.let { f -> { openCad = f; vm.dismissCadBuild() } },
+                    onDismiss = { vm.dismissCadBuild() },
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+        }
+        openCad?.let { (p, m) ->
+            val live = projectsData?.projects?.firstOrNull { it.id == p.id }?.models?.firstOrNull { it.id == m.id } ?: m
+            com.alfred.app.ui.components.ModelViewer(live, settings, onClose = { openCad = null },
+                onDelete = { vm.projectDeleteModel(p, live); openCad = null }, startHolo = true, startMode = "build")
+        }
+
         AnimatedVisibility(visible = listen == ListenState.COMMAND, enter = fadeIn(), exit = fadeOut()) {
             ListeningBanner(partial)
         }

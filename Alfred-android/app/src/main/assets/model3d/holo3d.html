@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<!-- Ologramma con HUD stile Jarvis (three.js, incluso nell'app: funziona senza Internet).
+     ?src=…&src2=…        uno o due GLB (es. io oggi / io obiettivo); window.showModel(i) per passare dall'uno all'altro
+     &label=…&label2=…    etichette dei due modelli
+     &hud=<json>          {"title": "...", "left": ["GRASSO 22,2%", ...], "right": ["OBIETTIVO 15%", ...]}
+     &mode=holo|build|explode   build = costruzione animata pezzo per pezzo, strato per strato (come una stampante);
+                          explode = vista esplosa; window.setMode(m) per cambiare dall'app. Tocco su un pezzo: dettagli
+     &pyramid=1           quattro viste per la piramide (Pepper's ghost), senza pannelli
+     &gap=0.12&speed=20   piramide: distanza dal centro (frazione del lato corto), gradi al secondo           -->
+<script type="importmap">
+{ "imports": { "three": "./three/three.module.min.js", "three/addons/": "./three/addons/" } }
+</script>
+<style>
+  body.pyr { background: #000 !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #02060c; font-family: "Roboto Mono", monospace; }
+  body:not(.pyr) { background: radial-gradient(ellipse at 50% 90%, #0b2a3d 0%, #050b14 55%, #02050a 100%); }
+  canvas { display: block; }
+  .hud { position: absolute; pointer-events: none; color: #8feaff; text-shadow: 0 0 6px #2bc4ff;
+         font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+  body.pyr .hud { display: none; }
+  #title { top: 14px; left: 0; right: 0; text-align: center; font-size: 13px; letter-spacing: .3em; }
+  #title small { display: block; font-size: 9px; opacity: .6; margin-top: 3px; letter-spacing: .25em; }
+  .panel { top: 56px; width: 42%; max-width: 230px; }
+  #left { left: 12px; } #right { right: 12px; text-align: right; }
+  .panel .row { opacity: 0; transform: translateX(-6px); transition: opacity .4s, transform .4s; margin: 0 0 7px; }
+  #right .row { transform: translateX(6px); }
+  .panel .row.on { opacity: 1; transform: none; }
+  .panel .bar { height: 2px; background: linear-gradient(90deg, #5fe3ff, transparent); margin-top: 3px;
+                width: 0; transition: width 1.2s ease-out; }
+  #right .bar { margin-left: auto; background: linear-gradient(270deg, #7dffcf, transparent); }
+  #right .row { color: #a8ffe0; text-shadow: 0 0 6px #22e0a0; }
+  /* angoli del riquadro */
+  .corner { position: absolute; width: 22px; height: 22px; border: 0 solid #5fe3ff; opacity: .7; pointer-events: none; }
+  .tl { top: 8px; left: 8px; border-top-width: 2px; border-left-width: 2px; }
+  .tr { top: 8px; right: 8px; border-top-width: 2px; border-right-width: 2px; }
+  .bl { bottom: 8px; left: 8px; border-bottom-width: 2px; border-left-width: 2px; }
+  .br { bottom: 8px; right: 8px; border-bottom-width: 2px; border-right-width: 2px; }
+  body.pyr .corner { display: none; }
+  #status { bottom: 16px; left: 0; right: 0; text-align: center; font-size: 10px; opacity: .75; }
+  #scan { position: absolute; inset: 0; pointer-events: none;
+          background: repeating-linear-gradient(to bottom, rgba(120,230,255,.05) 0 1px, transparent 1px 4px); }
+  body.pyr #scan { display: none; }
+  .glitch { animation: glitch .18s steps(2) 1; }
+  @keyframes glitch { 0% { transform: translate(2px,0); filter: hue-rotate(20deg); }
+                      50% { transform: translate(-3px,1px); } 100% { transform: none; } }
+  #err { position: absolute; top: 45%; width: 100%; text-align: center; color: #5fe3ff; display: none; }
+</style>
+</head>
+<body>
+<div id="scan"></div>
+<div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+<div id="title" class="hud"></div>
+<div id="left" class="hud panel"></div>
+<div id="right" class="hud panel"></div>
+<div id="status" class="hud"></div>
+<div id="err">Modello non disponibile</div>
+<script>
+  // diagnostica per l'app: se il motore 3D non parte (niente WebGL 2, modulo non caricato…) l'app ripiega sul
+  // visore semplice. window.__holoOk = modello visibile; window.__holoErr = motivo dell'errore.
+  window.__holoOk = false; window.__holoErr = "";
+  function holoFail(msg) {
+    window.__holoErr = String(msg || "errore").slice(0, 200);
+    var e = document.getElementById("err");
+    if (e) { e.textContent = "Ologramma non disponibile: " + window.__holoErr; e.style.display = "block"; }
+    console.error("[holo] " + window.__holoErr);
+  }
+  addEventListener("error", function (ev) { holoFail(ev.message || "errore di script"); });
+  addEventListener("unhandledrejection", function (ev) { holoFail((ev.reason && ev.reason.message) || ev.reason); });
+  // se il modulo non parte affatto (importmap o moduli non supportati), lo si scopre qui
+  setTimeout(function () { if (!window.__holoStarted && !window.__holoErr) holoFail("motore 3D non avviato"); }, 6000);
+</script>
+<script type="module">
+import * as THREE from "three";
+window.__holoStarted = true;
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const q = new URLSearchParams(location.search);
+const pyramid = q.get("pyramid") === "1";
+const sources = [q.get("src"), q.get("src2")].filter(Boolean);
+const labels = [q.get("label") || "", q.get("label2") || ""];
+let hud = {};
+try { hud = JSON.parse(q.get("hud") || "{}"); } catch (e) {}
+if (pyramid) document.body.classList.add("pyr");
+
+// ---------------------------------------------------------------- scena
+// three.js (r163+) richiede WebGL 2: su alcuni telefoni non c'è
+const probe = document.createElement("canvas").getContext("webgl2");
+if (!probe) { holoFail("WebGL 2 non disponibile"); throw new Error("WebGL 2 non disponibile"); }
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(pyramid ? 0x000000 : 0x02060c, pyramid ? 1 : 0);
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, pyramid ? 1 : innerWidth / innerHeight, 0.01, 100);
+const controls = pyramid ? null : new OrbitControls(camera, renderer.domElement);
+if (controls) { controls.enableDamping = true; controls.autoRotate = true; controls.autoRotateSpeed = 1.2; }
+
+const CYAN = new THREE.Color(0x5fe3ff), MINT = new THREE.Color(0x7dffcf);
+
+// materiale olografico: colori veri attenuati + tinta azzurra, bordo luminoso (fresnel), righe, banda di scansione,
+// e comparsa dal basso verso l'alto con un bordo incandescente
+function holoMaterial(hasColor, tint) {
+  return new THREE.ShaderMaterial({
+    uniforms: { time: { value: 0 }, tint: { value: tint.clone() }, reveal: { value: 0 }, height: { value: 1 },
+                base: { value: 0 }, fade: { value: 1 }, hasColor: { value: hasColor ? 1 : 0 }, sel: { value: 0 } },
+    vertexColors: hasColor,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: `
+      varying vec3 vN; varying vec3 vV; varying float vY; varying float vL; varying vec3 vC;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vY = wp.y; vL = position.y;
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        #ifdef USE_COLOR
+          vC = color.rgb;
+        #else
+          vC = vec3(1.0);
+        #endif
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `
+      uniform float time, reveal, height, base, fade, hasColor, sel; uniform vec3 tint;
+      varying vec3 vN; varying vec3 vV; varying float vY; varying float vL; varying vec3 vC;
+      void main() {
+        float h = (vL - base) / height;                       // 0 in basso, 1 in cima (nel pezzo)
+        if (h > reveal + 0.002) discard;
+        float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
+        float lines = 0.75 + 0.25 * step(0.5, fract(vY * 140.0 - time * 0.8));
+        float sweep = smoothstep(0.035, 0.0, abs(h - fract(time * 0.16)));
+        float edge = smoothstep(0.03, 0.0, reveal - h) * step(reveal, 0.999);
+        vec3 body = mix(tint, vC * 0.75 + tint * 0.35, hasColor * 0.7);
+        body = mix(body, vec3(1.0, 0.62, 0.25), sel * (0.55 + 0.25 * sin(time * 6.0)));
+        vec3 c = body * (0.22 + 0.9 * rim) * lines + tint * sweep * 0.8 + vec3(0.7, 1.0, 1.0) * edge * 1.5;
+        float flicker = 0.93 + 0.07 * sin(time * 37.0 + vY * 9.0);
+        gl_FragColor = vec4(c * flicker * fade, (0.35 + 0.65 * rim) * fade);
+      }`,
+  });
+}
+
+// ---------------------------------------------------------------- HUD 3D: anelli, griglia, colonna di luce
+const hudGroup = new THREE.Group();
+scene.add(hudGroup);
+function lineMat(color, opacity) {
+  return new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending,
+                                       depthWrite: false });
+}
+function arcRing(r, segments, gapFrac, color, opacity) {
+  const g = new THREE.Group();
+  for (let s = 0; s < segments; s++) {
+    const a0 = (s / segments) * Math.PI * 2, a1 = a0 + (1 - gapFrac) * (Math.PI * 2 / segments);
+    const pts = [];
+    for (let k = 0; k <= 24; k++) { const a = a0 + (a1 - a0) * k / 24; pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)); }
+    g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat(color, opacity)));
+  }
+  return g;
+}
+function ticks(r, n, len, color) {
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2, l = i % 5 === 0 ? len * 2 : len;
+    pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r), new THREE.Vector3(Math.cos(a) * (r + l), 0, Math.sin(a) * (r + l)));
+  }
+  return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lineMat(color, 0.6));
+}
+const rings = [];
+function buildHud(size) {
+  hudGroup.clear(); rings.length = 0;
+  const R = Math.max(size.x, size.z) * 0.75 + size.y * 0.12;
+  const r1 = arcRing(R, 6, 0.18, CYAN, 0.9), r2 = arcRing(R * 1.18, 3, 0.45, CYAN, 0.6);
+  const r3 = arcRing(R * 0.82, 24, 0.5, MINT, 0.5), t = ticks(R * 1.3, 60, R * 0.04, CYAN);
+  [r1, r2, r3, t].forEach((o, i) => { o.userData.speed = [0.25, -0.12, 0.5, -0.05][i]; hudGroup.add(o); rings.push(o); });
+  // disco di luce alla base
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(R * 1.1, 64), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time: { value: 0 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `uniform float time; varying vec2 vUv; void main(){ float d = distance(vUv, vec2(.5))*2.0;
+      float ring = smoothstep(0.02,0.0,abs(fract(d*3.0 - time*0.4)-0.5)-0.47);
+      gl_FragColor = vec4(vec3(0.3,0.85,1.0)*(0.35*(1.0-d) + 0.5*ring*(1.0-d)), 1.0); }` }));
+  disc.rotation.x = -Math.PI / 2; disc.position.y = 0.002; disc.userData.disc = true;
+  if (!pyramid) { hudGroup.add(disc); rings.push(disc); }
+  // anello verticale che sale e scende attorno al modello
+  const v = arcRing(R * 0.9, 8, 0.3, CYAN, 0.55); v.userData.scanner = size.y; hudGroup.add(v); rings.push(v);
+  // colonna di particelle
+  const N = 400, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const a = Math.random() * Math.PI * 2, rr = R * (0.2 + Math.random() * 0.9);
+    pos[i * 3] = Math.cos(a) * rr; pos[i * 3 + 1] = Math.random() * size.y * 1.2; pos[i * 3 + 2] = Math.sin(a) * rr;
+  }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(pg, new THREE.PointsMaterial({ color: CYAN, size: size.y * 0.006, transparent: true,
+    opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pts.userData.particles = size.y * 1.2;
+  if (!pyramid) { hudGroup.add(pts); rings.push(pts); }
+}
+
+// ---------------------------------------------------------------- modelli
+const loader = new GLTFLoader();
+const models = [];      // { root, mats, fadeTarget }
+let current = 0, size = new THREE.Vector3(1, 1, 1), center = new THREE.Vector3();
+
+function prepare(gltf, idx) {
+  const root = gltf.scene;
+  const box = new THREE.Box3().setFromObject(root);
+  // tutti i modelli poggiano sul piano y = 0 e sono centrati
+  const c = box.getCenter(new THREE.Vector3());
+  root.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
+  const mats = [], parts = [];
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const hasColor = !!o.geometry.getAttribute("color");
+    if (!o.geometry.getAttribute("normal")) o.geometry.computeVertexNormals();
+    const m = holoMaterial(hasColor, idx === 1 ? MINT : CYAN);
+    o.material = m; mats.push(m);
+    o.geometry.computeBoundingBox();
+    const gb = o.geometry.boundingBox;
+    m.uniforms.base.value = gb.min.y; m.uniforms.height.value = Math.max(1e-6, gb.max.y - gb.min.y);
+    const wb = new THREE.Box3().setFromObject(o);
+    parts.push({ mesh: o, mat: m, home: o.position.clone(), wbox: wb, name: o.name || (o.parent && o.parent.name) || "" });
+  });
+  const s = box.getSize(new THREE.Vector3());
+  const mid = box.getCenter(new THREE.Vector3());
+  // direzione dell'esploso: dal centro del modello al centro del pezzo
+  // ordine di costruzione: dal basso verso l'alto, a parità i pezzi più grandi prima
+  parts.sort((a, b) => (a.wbox.min.y - b.wbox.min.y) ||
+    (b.wbox.getSize(new THREE.Vector3()).length() - a.wbox.getSize(new THREE.Vector3()).length()));
+  // esploso: i pezzi si separano in verticale nell'ordine di montaggio, più un po' in orizzontale dal centro
+  const gap = Math.max(s.x, s.y, s.z) * 0.38;
+  parts.forEach((p, i) => {
+    const c = p.wbox.getCenter(new THREE.Vector3()).sub(mid);
+    c.y = 0;
+    const radial = c.length() > 1e-6 * s.length() ? c.normalize().multiplyScalar(gap * 0.4) : new THREE.Vector3();
+    p.away = new THREE.Vector3(radial.x, i * gap, radial.z);
+  });
+  mats.forEach(m => { m.uniforms.fade.value = idx === 0 ? 1 : 0; });
+  scene.add(root);
+  return { root, mats, parts, size: s, fadeTarget: idx === 0 ? 1 : 0, revealT: idx === 0 ? 0 : 1 };
+}
+
+let baseDist = 4;
+function frame(s) {
+  size = s.clone();
+  const h = s.y, w = Math.max(s.x, s.z);
+  const dist = Math.max(h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))),
+                        w / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect)) * 1.35;
+  center.set(0, h * 0.5, 0);
+  baseDist = dist;
+  camera.position.set(0, h * 0.5 + dist * 0.38, dist);
+  camera.near = dist / 100; camera.far = dist * 20; camera.updateProjectionMatrix();
+  if (controls) { controls.target.copy(center); controls.minDistance = dist * 0.3; controls.maxDistance = dist * 4; controls.update(); }
+  buildHud(s);
+}
+
+Promise.all(sources.map(src => new Promise((ok, ko) => loader.load(src, ok, undefined, ko))))
+  .then(list => {
+    list.forEach((g, i) => models.push(prepare(g, i)));
+    frame(models[0].size);
+    setStatus();
+    startHud();
+    window.__holoOk = true;
+  })
+  .catch((e) => holoFail("modello non caricato: " + ((e && e.message) || e)));
+
+window.showModel = (i) => {
+  if (i < 0 || i >= models.length || i === current) return current;
+  current = i;
+  models.forEach((m, k) => { m.fadeTarget = k === i ? 1 : 0; if (k === i) m.revealT = 0; });
+  glitch(); setStatus();
+  return current;
+};
+window.toggleModel = () => window.showModel((current + 1) % Math.max(1, models.length));
+window.resetView = () => { if (models.length) frame(models[current].size); };
+
+// ---------------------------------------------------------------- pannelli
+function setStatus() {
+  if (typeof mode !== "undefined" && mode === "build") return;
+  const st = document.getElementById("status");
+  st.textContent = (labels[current] ? "◈ " + labels[current] + " ◈" : "") + "   " +
+    "H " + (size.y > 10 ? size.y.toFixed(0) + " mm" : (size.y * 100).toFixed(0) + " cm");
+}
+function typeRows(el, rows) {
+  el.innerHTML = "";
+  rows.forEach((text, i) => {
+    const row = document.createElement("div"); row.className = "row";
+    const t = document.createElement("div"); row.appendChild(t);
+    const bar = document.createElement("div"); bar.className = "bar"; row.appendChild(bar);
+    el.appendChild(row);
+    setTimeout(() => {
+      row.classList.add("on"); bar.style.width = (45 + Math.random() * 50) + "%";
+      let k = 0; const iv = setInterval(() => { t.textContent = String(text).slice(0, ++k); if (k >= String(text).length) clearInterval(iv); }, 22);
+    }, 700 + i * 260);
+  });
+}
+function startHud() {
+  if (pyramid) return;
+  document.getElementById("title").innerHTML = (hud.title || "ANALISI OLOGRAFICA") +
+    "<small>A.L.F.R.E.D. · " + new Date().toLocaleDateString("it-IT") + "</small>";
+  typeRows(document.getElementById("left"), hud.left || []);
+  typeRows(document.getElementById("right"), hud.right || []);
+}
+function glitch() {
+  const c = renderer.domElement; c.classList.remove("glitch"); void c.offsetWidth; c.classList.add("glitch");
+}
+setInterval(() => { if (!pyramid && Math.random() < 0.35) glitch(); }, 4000);
+
+// ---------------------------------------------------------------- modi: ologramma, costruzione, esploso
+let mode = ["holo", "build", "explode"].includes(q.get("mode")) ? q.get("mode") : "holo";
+let explodeK = mode === "explode" ? 1 : 0, buildT = 0, selected = null;
+const PART_S = 2.6, HOLD_S = 3.0;
+const partInfo = {};
+(hud.parts || []).forEach(p => { if (p && p.name) partInfo[p.name] = p.text || ""; });
+
+// testina di stampa: un rettangolo luminoso che sale strato per strato sul pezzo in costruzione
+const head = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(
+  [new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 0, -0.5), new THREE.Vector3(0.5, 0, 0.5), new THREE.Vector3(-0.5, 0, 0.5)]),
+  lineMat(0xffffff, 0.9));
+const nozzle = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe0b0,
+  transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+head.visible = nozzle.visible = false;
+scene.add(head); scene.add(nozzle);
+
+window.setMode = (m) => {
+  if (!["holo", "build", "explode"].includes(m)) return mode;
+  mode = m; buildT = 0; glitch();
+  if (m !== "build") for (const mm of models) for (const p of mm.parts) p.mat.uniforms.reveal.value = 1.01;
+  setStatus();
+  return mode;
+};
+
+function ease(x) { return x < 0 ? 0 : x > 1 ? 1 : 1 - Math.pow(1 - x, 3); }
+
+function updateParts(dt) {
+  const m = models[current];
+  if (!m) return;
+  explodeK += ((mode === "explode" ? 1 : 0) - explodeK) * Math.min(1, dt * 3);
+  head.visible = nozzle.visible = false;
+  if (mode !== "build") {
+    for (const p of m.parts) p.mesh.position.copy(p.home).addScaledVector(p.away, explodeK);
+    return;
+  }
+  const n = m.parts.length;
+  buildT += dt;
+  const total = n * PART_S + HOLD_S;
+  if (buildT > total) buildT = 0;
+  const k = Math.min(n - 1, Math.floor(buildT / PART_S));
+  const local = buildT / PART_S - k;                 // 0..1 nel pezzo corrente
+  m.parts.forEach((p, i) => {
+    if (i < k || buildT >= n * PART_S) { p.mat.uniforms.reveal.value = 1.01; p.mesh.position.copy(p.home); return; }
+    if (i > k) { p.mat.uniforms.reveal.value = 0; p.mesh.position.copy(p.home).add(p.away); return; }
+    // arriva in posizione nel primo terzo, poi si "stampa" strato per strato
+    const fly = ease(local / 0.3), pr = ease((local - 0.25) / 0.7);
+    p.mesh.position.copy(p.home).addScaledVector(p.away, 1 - fly);
+    p.mat.uniforms.reveal.value = pr * 1.01;
+    if (pr > 0 && pr < 1) {
+      const b = new THREE.Box3().setFromObject(p.mesh), sz = b.getSize(new THREE.Vector3());
+      const y = b.min.y + sz.y * pr;
+      head.visible = nozzle.visible = true;
+      head.position.set((b.min.x + b.max.x) / 2, y, (b.min.z + b.max.z) / 2);
+      head.scale.set(sz.x * 1.08, 1, sz.z * 1.08);
+      const a = local * 40;
+      nozzle.position.set(head.position.x + Math.cos(a) * sz.x * 0.45, y, head.position.z + Math.sin(a * 1.3) * sz.z * 0.45);
+      nozzle.scale.setScalar(Math.max(sz.x, sz.z) * 0.02 + 1e-4);
+    }
+  });
+  const st = document.getElementById("status");
+  st.textContent = buildT >= n * PART_S ? "◈ COSTRUZIONE COMPLETATA · " + n + " PEZZI ◈"
+    : "FASE " + (k + 1) + "/" + n + " · " + (m.parts[k].name || "pezzo") + " · " + Math.round(ease((local - 0.25) / 0.7) * 100) + "%";
+}
+
+// tocco su un pezzo: si illumina e i dettagli compaiono in basso
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let down = null;
+renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", e => {
+  if (pyramid || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+  const m = models[current]; if (!m) return;
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(m.parts.map(p => p.mesh), false)[0];
+  if (selected) selected.mat.uniforms.sel.value = 0;
+  selected = hit ? m.parts.find(p => p.mesh === hit.object) : null;
+  if (selected) {
+    selected.mat.uniforms.sel.value = 1;
+    const sz = selected.wbox.getSize(new THREE.Vector3());
+    const dims = size.y > 10 ? [sz.x, sz.z, sz.y].map(v => v.toFixed(1)).join(" × ") + " mm" : "";
+    document.getElementById("status").textContent = "▣ " + (selected.name || "pezzo").toUpperCase() +
+      (partInfo[selected.name] ? " · " + partInfo[selected.name] : dims ? " · " + dims : "");
+    glitch();
+  } else setStatus();
+});
+
+// ---------------------------------------------------------------- animazione
+const clock = new THREE.Clock();
+const speed = parseFloat(q.get("speed") || "20") * Math.PI / 180;
+function renderPyramid(t) {
+  // quattro viste attorno al centro, ognuna con la testa verso il bordo dello schermo
+  const W = innerWidth, H = innerHeight, short = Math.min(W, H), s = short * 0.36;
+  const r = short * parseFloat(q.get("gap") || "0.12") + s / 2;
+  const views = [[0, r, Math.PI, 0], [-r, 0, -Math.PI / 2, Math.PI / 2], [0, -r, 0, Math.PI], [r, 0, Math.PI / 2, -Math.PI / 2]];
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  renderer.setClearColor(0x000000, 1); renderer.clear();
+  renderer.setScissorTest(true);
+  const dist = baseDist * 0.8;
+  for (const [dx, dy, roll, az] of views) {
+    const x = W / 2 + dx - s / 2, y = H / 2 - dy - s / 2;
+    renderer.setViewport(x, y, s, s); renderer.setScissor(x, y, s, s);
+    const a = t * speed + az, d = dist;
+    camera.position.set(Math.sin(a) * d, size.y * 0.5, Math.cos(a) * d);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(center);
+    // il rollio si applica nello spazio dello schermo
+    camera.rotateZ(roll);
+    renderer.render(scene, camera);
+  }
+  renderer.setScissorTest(false);
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  for (const m of models) {
+    m.revealT = Math.min(1, m.revealT + dt / 2.2);
+    const ease = 1 - Math.pow(1 - m.revealT, 3);
+    for (const mat of m.mats) {
+      mat.uniforms.time.value = t;
+      if (mode !== "build" || m !== models[current]) mat.uniforms.reveal.value = Math.max(ease * 1.01,
+        mode === "holo" ? 0 : 1.01);
+      mat.uniforms.fade.value += (m.fadeTarget - mat.uniforms.fade.value) * Math.min(1, dt * 4);
+    }
+    m.root.visible = m.mats.length === 0 || m.mats[0].uniforms.fade.value > 0.01;
+  }
+  updateParts(dt);
+  for (const o of rings) {
+    if (o.userData.speed) o.rotation.y += o.userData.speed * dt;
+    if (o.userData.disc) o.material.uniforms.time.value = t;
+    if (o.userData.scanner) o.position.y = (0.5 + 0.5 * Math.sin(t * 0.7)) * o.userData.scanner;
+    if (o.userData.particles) {
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) { let y = p.getY(i) + dt * o.userData.particles * 0.05; if (y > o.userData.particles) y = 0; p.setY(i, y); }
+      p.needsUpdate = true;
+    }
+  }
+  if (pyramid) { renderPyramid(t); return; }
+  controls && controls.update();
+  renderer.render(scene, camera);
+}
+camera.position.set(0, 1, 4);
+loop();
+
+addEventListener("resize", () => {
+  renderer.setSize(innerWidth, innerHeight);
+  if (!pyramid) { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+});
+</script>
+</body>
+</html>

@@ -81,6 +81,7 @@ class MailHabits:
         self.google = google
         self.interval_s = interval_s
         self.clock = clock
+        self.on_new = None   # async (uid, {id, from, name, subject}) per ogni email NUOVA in arrivo (triggers.py)
         self._task: asyncio.Task | None = None
 
     async def setup(self) -> None:
@@ -200,7 +201,7 @@ class MailHabits:
         labels = set(msg.get("labelIds", []))
         received = int(msg.get("internalDate") or self._now())
         unread = "UNREAD" in labels
-        await self.db.execute(
+        cur = await self.db.execute(
             "INSERT OR IGNORE INTO mail_seen(user_id,msg_id,sender,name,list_id,subject,received,read,read_at,trashed,"
             "archived,unsub,unsub_post,bootstrap) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (uid, mid, sender_email(h.get("from")), sender_name(h.get("from"))[:80],
@@ -209,6 +210,12 @@ class MailHabits:
              1 if labels & {"TRASH", "SPAM"} else 0, 0 if "INBOX" in labels else 1,
              (h.get("list-unsubscribe") or "")[:500] or None,
              1 if "one-click" in (h.get("list-unsubscribe-post") or "").lower() else 0, 1 if bootstrap else 0))
+        if self.on_new and cur.rowcount and not bootstrap and unread and "INBOX" in labels:
+            try:   # le regole «quando arriva un'email…»: non devono mai fermare la sincronizzazione
+                await self.on_new(uid, {"id": mid, "from": sender_email(h.get("from")),
+                                        "name": sender_name(h.get("from"))[:80], "subject": (h.get("subject") or "")[:200]})
+            except Exception:  # noqa: BLE001
+                log.exception("Regole sulle email: evento non gestito")
         return 1
 
     async def _mark(self, uid: str, mid: str, what: str) -> int:

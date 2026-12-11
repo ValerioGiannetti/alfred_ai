@@ -72,7 +72,7 @@ def test_update_e_conversione():
 # --------------------------------------------------------------------------- skill
 def test_skill_registry():
     reg = SkillRegistry(ROOT / "skills")
-    assert set(reg.experts) == {"nutritionist", "personal_trainer", "concierge", "agenda", "comunicazioni", "briefing", "spesa", "casa", "finanze", "viaggi", "cuoco", "istruzione", "pratiche", "devops", "officina", "meccanica"}
+    assert set(reg.experts) == {"nutritionist", "personal_trainer", "concierge", "agenda", "comunicazioni", "briefing", "spesa", "casa", "finanze", "viaggi", "cuoco", "istruzione", "pratiche", "devops", "officina", "meccanica", "elettrica", "informatica", "biochimica"}
     assert reg.skills["nutritionist"].domain == "nutrition"
     assert "Linee guida nutrizionali" in reg.skills["nutritionist"].prompt  # references piccole incluse
     assert "[cite" not in reg.skills["nutritionist"].prompt
@@ -162,7 +162,7 @@ async def test_groqbrain_esperto_poi_formatter_strict(monkeypatch):
     brain = GroqBrain(Settings(), reg, tools)  # verifica che i parametri di ChatGroq siano validi
     assert brain.worker.reasoning_format == "parsed" and brain.fast.reasoning_effort == "none"
     assert brain.formatter.strict is True and brain.formatter.llm.max_tokens >= 14000
-    assert set(brain.agents) == {"nutritionist", "personal_trainer", "concierge", "agenda", "comunicazioni", "briefing", "spesa", "casa", "finanze", "viaggi", "cuoco", "istruzione", "pratiche", "devops", "officina", "meccanica"}
+    assert set(brain.agents) == {"nutritionist", "personal_trainer", "concierge", "agenda", "comunicazioni", "briefing", "spesa", "casa", "finanze", "viaggi", "cuoco", "istruzione", "pratiche", "devops", "officina", "meccanica", "elettrica", "informatica", "biochimica"}
 
     agent_model = ScriptedModel(script=[
         AIMessage(content="", tool_calls=[{"name": "calculate_daily_macros", "args": {"goal": "dimagrimento"},
@@ -328,3 +328,23 @@ async def test_alfred_risponde_con_la_fonte(monkeypatch):
     reply = await brain.chat([HumanMessage(content="qual è la capitale dell'Australia?")], "ctx")
     assert reply.endswith("https://it.wikipedia.org/wiki/Canberra")
     assert any("Capitale dell'Australia." in str(m.content) for m in model.seen[1])   # il modello ha letto l'estratto
+
+
+def test_progetti_vanno_all_officina():
+    """Un progetto che parla di battito o fitness non deve finire al Personal Trainer."""
+    from alfred_agents.brain import Assignment, Route, project_guard
+    ex = {"officina", "personal_trainer", "nutritionist", "devops"}
+
+    def r(*names):
+        return Route(assignments=[Assignment(expert=n, task="x") for n in names])
+    out = project_guard("Riprendi il progetto del bracciale per il battito", r("personal_trainer"), ex)
+    assert [a.expert for a in out.assignments] == ["officina"]
+    out = project_guard("Apri il progetto Bionny", r(), ex)
+    assert [a.expert for a in out.assignments] == ["officina"]
+    both = project_guard("Nel progetto del bracciale aggiungi la scheda di allenamento", r("personal_trainer"), ex)
+    assert [a.expert for a in both.assignments] == ["personal_trainer", "officina"]
+    keep = project_guard("Mostrami il mio corpo in 3D", r("personal_trainer"), ex)
+    assert [a.expert for a in keep.assignments] == ["personal_trainer"]
+    assert project_guard("Fammi una scheda per la palestra", r("personal_trainer"), ex).assignments[0].expert \
+        == "personal_trainer"
+    assert [a.expert for a in project_guard("deploy del progetto", r("devops"), ex).assignments] == ["devops"]

@@ -84,6 +84,10 @@ data class AppSettings(
     val userName: String = "",
     /** Saluto a voce quando dici "Alfred" (false = solo beep). */
     val greetingEnabled: Boolean = true,
+    /** Come Alfred ti chiama a voce: "signore", "signora" oppure "nome" (per i ragazzi di casa). */
+    val addressAs: String = "signore",
+    /** Conversazione continua: dopo la risposta a voce resta in ascolto qualche secondo, senza ridire "Alfred". */
+    val followUp: Boolean = true,
     /** Voce del TTS (nome tecnico); null = predefinita del sistema. */
     val ttsVoice: String? = null,
     val ttsRate: Float = 1.0f,
@@ -127,6 +131,8 @@ class SettingsRepository(private val context: Context) {
         val LOCATION_ASKED = booleanPreferencesKey("location_asked")
         val NAME = stringPreferencesKey("user_name")
         val GREETING = booleanPreferencesKey("greeting_enabled")
+        val ADDRESS_AS = stringPreferencesKey("address_as")
+        val FOLLOW_UP = booleanPreferencesKey("voice_follow_up")
         val VOICE = stringPreferencesKey("tts_voice")
         val RATE = floatPreferencesKey("tts_rate")
         val PITCH = floatPreferencesKey("tts_pitch")
@@ -166,6 +172,8 @@ class SettingsRepository(private val context: Context) {
             locationAsked = p[Keys.LOCATION_ASKED] ?: false,
             userName = p[Keys.NAME] ?: "",
             greetingEnabled = p[Keys.GREETING] ?: true,
+            addressAs = p[Keys.ADDRESS_AS] ?: "signore",
+            followUp = p[Keys.FOLLOW_UP] ?: true,
             ttsVoice = p[Keys.VOICE],
             ttsRate = p[Keys.RATE] ?: 1.0f,
             ttsPitch = p[Keys.PITCH] ?: 1.0f,
@@ -243,6 +251,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setUserName(name: String) = context.dataStore.edit { it[Keys.NAME] = name.trim().take(30) }
 
     suspend fun setGreeting(enabled: Boolean) = context.dataStore.edit { it[Keys.GREETING] = enabled }
+    suspend fun setAddressAs(value: String) = context.dataStore.edit { it[Keys.ADDRESS_AS] = value }
+    suspend fun setFollowUp(enabled: Boolean) = context.dataStore.edit { it[Keys.FOLLOW_UP] = enabled }
 
     suspend fun setBriefing(morning: Boolean, morningTime: String, evening: Boolean, eveningTime: String) =
         context.dataStore.edit {

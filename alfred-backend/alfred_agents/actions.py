@@ -53,11 +53,11 @@ class ActionManager:
 
     def propose(self, owner: str, kind: str, title: str, summary: str, execute: Executor, *,
                 details: list[str] | None = None, on_cancel: Canceller | None = None,
-                agent: str | None = None) -> PendingAction:
+                agent: str | None = None, ttl_s: float | None = None) -> PendingAction:
         self._gc()
         act = PendingAction(id="act_" + secrets.token_urlsafe(12), owner=owner, kind=kind, title=title,
                             summary=summary, details=details or [], execute=execute, on_cancel=on_cancel,
-                            expires_at=self.clock() + self.ttl_s, agent=agent)
+                            expires_at=self.clock() + (ttl_s or self.ttl_s), agent=agent)
         self._pending[act.id] = act
         return act
 

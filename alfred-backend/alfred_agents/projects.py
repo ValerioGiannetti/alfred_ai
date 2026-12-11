@@ -42,10 +42,30 @@ CREATE TABLE IF NOT EXISTS project_steps (
 CREATE TABLE IF NOT EXISTS project_notes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
   body TEXT NOT NULL, lang TEXT, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS project_cad (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL,
+  code TEXT NOT NULL, material TEXT NOT NULL DEFAULT 'pla', info TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+  updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS project_cad_files (
+  cad_id INTEGER NOT NULL, fname TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (cad_id, fname));
+CREATE TABLE IF NOT EXISTS project_pcb (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL,
+  summary TEXT NOT NULL, zip BLOB NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated INTEGER NOT NULL,
+  UNIQUE (project_id, name));
 CREATE TABLE IF NOT EXISTS project_drawings (
   id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
   spec TEXT NOT NULL, svg TEXT NOT NULL, updated INTEGER NOT NULL);
 """
+
+
+def _geometry(spec) -> list:
+    """Le forme di un disegno senza colori e finiture: serve a capire se un "nuovo design" è davvero nuovo."""
+    if isinstance(spec, dict) and spec.get("template"):   # bracciale a capsula: contano misure e scelte
+        return [spec.get(k) for k in ("template", "pod", "strap", "sensors", "charging", "wrist")]
+    keep = ("type", "x", "y", "w", "h", "r", "cx", "cy", "d", "rx", "ry", "points", "x1", "y1", "x2", "y2")
+    views = spec.get("views") if isinstance(spec, dict) else None
+    return [[{k: s.get(k) for k in keep if k in s} for s in (v.get("shapes") or []) if isinstance(s, dict)]
+            for v in (views or []) if isinstance(v, dict)]
 
 
 def _now() -> int:
@@ -54,6 +74,7 @@ def _now() -> int:
 
 class Projects:
     def __init__(self, db, files=None):
+        self.last_unchanged = False
         self.db = db
         self.files = files     # ProjectFiles (project_files.py): copia di ogni progetto come cartella sul server
 
@@ -75,7 +96,7 @@ class Projects:
             if p is None:
                 await asyncio.to_thread(self.files.remove, uid, pid)
             else:
-                await asyncio.to_thread(self.files.write, uid, p)
+                await asyncio.to_thread(self.files.write, uid, p, await self._cad_binaries(pid))
         except Exception:  # noqa: BLE001
             log.exception("Cartella del progetto %s non aggiornata", pid)
 
@@ -122,8 +143,18 @@ class Projects:
         p["notes"] = [dict(zip(("id", "kind", "title", "body", "lang", "updated", "filename"), r))
                       for r in await c.fetchall()]
         c = await self.db.execute("SELECT id, kind, title, spec, svg, updated FROM project_drawings "
-                                  "WHERE project_id=? ORDER BY id", (p["id"],))
+                                  "WHERE project_id=? ORDER BY updated DESC, id DESC", (p["id"],))
         p["drawings"] = [dict(zip(("id", "kind", "title", "spec", "svg", "updated"), r)) for r in await c.fetchall()]
+        c = await self.db.execute("SELECT c.id, c.name, c.title, c.material, c.info, c.version, c.updated, "
+                                  "(SELECT group_concat(fname, '|') FROM project_cad_files f WHERE f.cad_id=c.id) "
+                                  "FROM project_cad c WHERE c.project_id=? ORDER BY c.updated DESC", (p["id"],))
+        p["cad"] = [{"id": r[0], "name": r[1], "title": r[2], "material": r[3], "info": json.loads(r[4] or "{}"),
+                     "version": r[5], "updated": r[6], "files": sorted((r[7] or "").split("|")) if r[7] else []}
+                    for r in await c.fetchall()]
+        c = await self.db.execute("SELECT id, name, title, summary, version, updated FROM project_pcb "
+                                  "WHERE project_id=? ORDER BY updated DESC", (p["id"],))
+        p["pcb"] = [{"id": r[0], "name": r[1], "title": r[2], "summary": json.loads(r[3] or "{}"), "version": r[4],
+                     "updated": r[5]} for r in await c.fetchall()]
         p["cost"] = round(sum((x["price"] or 0) * (x["qty"] or 1) for x in p["parts"]), 2)
         p["to_buy"] = round(sum((x["price"] or 0) * (x["qty"] or 1) for x in p["parts"] if x["status"] != "preso"), 2)
         nxt = next((s for s in p["steps"] if not s["done"]), None)
@@ -140,6 +171,20 @@ class Projects:
                        "updated": n["updated"], "filename": n["filename"]} for n in p["notes"]],
             "drawings": [{"id": d["id"], "kind": d["kind"], "title": d["title"], "svg": d["svg"],
                           "updated": d["updated"], "file": drawing_path(d)} for d in p["drawings"]],
+            "models": [{"id": m["id"], "name": m["name"], "title": m["title"], "material": m["material"],
+                        "version": m["version"], "updated": m["updated"], "files": m["files"],
+                        "size": m["info"].get("ingombro_totale_mm"), "mass": m["info"].get("massa_totale_g"),
+                        "parts": [{"name": x["nome"], "mass": x.get("massa_g"), "color": x.get("colore"),
+                                   "size": x.get("ingombro_mm"),
+                                   "orientation": (x.get("stampa") or {}).get("orientamento_consigliato")}
+                                  for x in m["info"].get("pezzi", [])],
+                        "warnings": m["info"].get("avvisi", []), "folder": f"cad/{m['name']}"}
+                       for m in p.get("cad", [])],
+            "pcbs": [{"id": b["id"], "name": b["name"], "title": b["title"], "version": b["version"],
+                      "updated": b["updated"], "size": b["summary"].get("size_mm"),
+                      "parts": len(b["summary"].get("parts", [])), "nets": len(b["summary"].get("nets", [])),
+                      "warnings": b["summary"].get("warnings", []), "folder": f"pcb/{b['name']}"}
+                     for b in p.get("pcb", [])],
             "folder": self.folder(uid, p),
         } for p in await self.list(uid)]}
 
@@ -286,6 +331,23 @@ class Projects:
                                       (pid, title))
             row = await c.fetchone()
             drawing_id = row[0] if row else None
+        if drawing_id is None and kind == "prodotto":
+            # un prodotto ha un solo design: un nuovo design (anche con un altro titolo) sostituisce il vecchio;
+            # le varianti di colore stanno dentro (colorways)
+            c = await self.db.execute("SELECT id FROM project_drawings WHERE project_id=? AND kind='prodotto' "
+                                      "ORDER BY updated DESC LIMIT 1", (pid,))
+            row = await c.fetchone()
+            drawing_id = row[0] if row else None
+        self.last_unchanged = False
+        if drawing_id is not None:
+            c = await self.db.execute("SELECT spec FROM project_drawings WHERE id=? AND project_id=?",
+                                      (drawing_id, pid))
+            row = await c.fetchone()
+            if row:
+                try:
+                    self.last_unchanged = _geometry(json.loads(row[0])) == _geometry(spec)
+                except ValueError:
+                    pass
         did = None
         if drawing_id is not None:
             cur = await self.db.execute("UPDATE project_drawings SET kind=?, title=?, spec=?, svg=?, updated=? "
@@ -300,6 +362,105 @@ class Projects:
         await self.db.commit()
         await self._sync(uid, pid)
         return did, []
+
+    # ------------------------------------------------------------------ modelli 3D
+    async def save_cad(self, uid: str, pid: int, name: str, title: str, code: str, material: str, info: dict,
+                       files: dict[str, bytes]) -> tuple[int, int, bool]:
+        """Salva un modello 3D (stesso nome = nuova versione). Ritorna (id, versione, uguale_a_prima)."""
+        if not await self._owns(uid, pid):
+            raise KeyError(pid)
+        c = await self.db.execute("SELECT id, version, code FROM project_cad WHERE project_id=? AND name=?",
+                                  (pid, name))
+        row = await c.fetchone()
+        same = bool(row and " ".join(row[2].split()) == " ".join(code.split()))
+        info_json = json.dumps(info, ensure_ascii=False)
+        if row:
+            cid, version = row[0], row[1] + 1
+            # la versione precedente resta per l'ologramma "evoluzione" (prima → dopo)
+            c = await self.db.execute("SELECT data FROM project_cad_files WHERE cad_id=? AND fname='modello.glb'",
+                                      (cid,))
+            prev = await c.fetchone()
+            if prev and "modello.glb" in files and not same:
+                files = {**files, "versione_precedente.glb": prev[0]}
+            await self.db.execute("UPDATE project_cad SET title=?, code=?, material=?, info=?, version=?, updated=? "
+                                  "WHERE id=?", (title, code, material, info_json, version, _now(), cid))
+            await self.db.execute("DELETE FROM project_cad_files WHERE cad_id=?", (cid,))
+        else:
+            cur = await self.db.execute("INSERT INTO project_cad(project_id,name,title,code,material,info,version,"
+                                        "updated) VALUES(?,?,?,?,?,?,1,?)",
+                                        (pid, name, title, code, material, info_json, _now()))
+            cid, version = cur.lastrowid, 1
+        await self.db.executemany("INSERT INTO project_cad_files(cad_id,fname,data) VALUES(?,?,?)",
+                                  [(cid, fn, data) for fn, data in files.items()])
+        await self._touch(pid)
+        await self.db.commit()
+        await self._sync(uid, pid)
+        return cid, version, same
+
+    async def cad(self, uid: str, cad_id: int | None = None, pid: int | None = None,
+                  name: str | None = None) -> dict | None:
+        q = ("SELECT c.id, c.project_id, c.name, c.title, c.code, c.material, c.info, c.version FROM project_cad c "
+             "JOIN projects p ON p.id=c.project_id WHERE p.user_id=? AND ")
+        if cad_id is not None:
+            cur = await self.db.execute(q + "c.id=?", (uid, cad_id))
+        else:
+            cur = await self.db.execute(q + "c.project_id=? AND c.name=?", (uid, pid, name))
+        row = await cur.fetchone()
+        if not row:
+            return None
+        d = dict(zip(("id", "project_id", "name", "title", "code", "material", "info", "version"), row))
+        d["info"] = json.loads(d["info"] or "{}")
+        return d
+
+    async def cad_file(self, uid: str, cad_id: int, fname: str) -> bytes | None:
+        cur = await self.db.execute(
+            "SELECT f.data FROM project_cad_files f JOIN project_cad c ON c.id=f.cad_id JOIN projects p "
+            "ON p.id=c.project_id WHERE f.cad_id=? AND f.fname=? AND p.user_id=?", (cad_id, fname, uid))
+        row = await cur.fetchone()
+        return bytes(row[0]) if row else None
+
+    async def _cad_binaries(self, pid: int) -> dict[str, bytes]:
+        cur = await self.db.execute("SELECT c.name, f.fname, f.data FROM project_cad_files f JOIN project_cad c "
+                                    "ON c.id=f.cad_id WHERE c.project_id=?", (pid,))
+        out = {f"cad/{name}/{fname}": bytes(data) for name, fname, data in await cur.fetchall()}
+        # circuiti stampati: lo zip si apre nella cartella pcb/<nome>/ (il progetto KiCad completo)
+        import io
+        import zipfile
+        cur = await self.db.execute("SELECT name, zip FROM project_pcb WHERE project_id=?", (pid,))
+        for name, blob in await cur.fetchall():
+            with zipfile.ZipFile(io.BytesIO(bytes(blob))) as z:
+                for info in z.infolist():
+                    rel = info.filename.split("/", 1)[-1]
+                    if not info.is_dir() and rel:
+                        out[f"pcb/{name}/{rel}"] = z.read(info)
+            out[f"pcb/{name}/{name}.zip"] = bytes(blob)
+        return out
+
+    async def save_pcb(self, uid: str, pid: int, name: str, title: str, summary: dict, zip_bytes: bytes
+                       ) -> tuple[int, int]:
+        """Salva (o aggiorna) un circuito stampato del progetto. Ritorna (id, versione)."""
+        c = await self.db.execute("SELECT id, version FROM project_pcb WHERE project_id=? AND name=?", (pid, name))
+        row = await c.fetchone()
+        if row:
+            bid, version = row[0], row[1] + 1
+            await self.db.execute("UPDATE project_pcb SET title=?, summary=?, zip=?, version=?, updated=? WHERE id=?",
+                                  (title, json.dumps(summary, ensure_ascii=False), zip_bytes, version, _now(), bid))
+        else:
+            cur = await self.db.execute("INSERT INTO project_pcb(project_id,name,title,summary,zip,version,updated) "
+                                        "VALUES(?,?,?,?,?,1,?)", (pid, name, title,
+                                                                  json.dumps(summary, ensure_ascii=False),
+                                                                  zip_bytes, _now()))
+            bid, version = cur.lastrowid, 1
+        await self._touch(pid)
+        await self.db.commit()
+        await self._sync(uid, pid)
+        return bid, version
+
+    async def pcb_zip(self, uid: str, pcb_id: int) -> tuple[str, bytes] | None:
+        cur = await self.db.execute("SELECT b.name, b.zip FROM project_pcb b JOIN projects p ON p.id=b.project_id "
+                                    "WHERE b.id=? AND p.user_id=?", (pcb_id, uid))
+        row = await cur.fetchone()
+        return (row[0], bytes(row[1])) if row else None
 
     async def drawing(self, uid: str, drawing_id: int) -> dict | None:
         cur = await self.db.execute(
@@ -324,6 +485,12 @@ class Projects:
             cur = await self.db.execute("DELETE FROM project_notes WHERE id=? AND project_id=?", (item_id, pid))
         elif what == "drawing":
             cur = await self.db.execute("DELETE FROM project_drawings WHERE id=? AND project_id=?", (item_id, pid))
+        elif what == "cad":
+            await self.db.execute("DELETE FROM project_cad_files WHERE cad_id IN (SELECT id FROM project_cad "
+                                  "WHERE id=? AND project_id=?)", (item_id, pid))
+            cur = await self.db.execute("DELETE FROM project_cad WHERE id=? AND project_id=?", (item_id, pid))
+        elif what == "pcb":
+            cur = await self.db.execute("DELETE FROM project_pcb WHERE id=? AND project_id=?", (item_id, pid))
         elif what == "step":
             cur = await self.db.execute("DELETE FROM project_steps WHERE idx=? AND project_id=?", (item_id, pid))
             if cur.rowcount:
@@ -338,7 +505,9 @@ class Projects:
     async def delete(self, uid: str, pid: int) -> bool:
         if not await self._owns(uid, pid):
             return False
-        for t in ("project_parts", "project_steps", "project_notes", "project_drawings"):
+        await self.db.execute("DELETE FROM project_cad_files WHERE cad_id IN (SELECT id FROM project_cad "
+                              "WHERE project_id=?)", (pid,))
+        for t in ("project_parts", "project_steps", "project_notes", "project_drawings", "project_cad", "project_pcb"):
             await self.db.execute(f"DELETE FROM {t} WHERE project_id=?", (pid,))
         await self.db.execute("DELETE FROM projects WHERE id=?", (pid,))
         await self.db.commit()
@@ -396,6 +565,21 @@ def project_text(p: dict, with_notes_body: bool = False) -> str:
         lines += [f"  drawing_id={d['id']} · [{d['kind']}] {d['title']} · {drawing_path(d)}" for d in p["drawings"]]
     else:
         lines.append("Disegni: nessuno ancora (fai almeno quelli utili con project_drawing_save)")
+    if p.get("cad"):
+        lines.append("Modelli 3D (modificali con cad_read + cad_build, stesso nome):")
+        for m in p["cad"]:
+            i = m["info"]
+            size = i.get("ingombro_totale_mm")
+            lines.append(f"  cad_id={m['id']} · {m['name']} · {m['title']} · v{m['version']} · {m['material']}"
+                         + (f" · {size[0]}×{size[1]}×{size[2]} mm" if size else "")
+                         + f" · pezzi: {', '.join(x['nome'] for x in i.get('pezzi', []))}")
+    if p.get("pcb"):
+        lines.append("Circuiti stampati KiCad (per rifarli: project_pcb con lo stesso nome):")
+        for b in p["pcb"]:
+            s = b["summary"]
+            lines.append(f"  pcb_id={b['id']} · {b['name']} · v{b['version']} · {s.get('size_mm')} mm · "
+                         f"{len(s.get('parts', []))} componenti" + (f" · avvisi: {len(s['warnings'])}"
+                                                                   if s.get("warnings") else ""))
     if _projects is not None and _projects.files is not None:
         lines.append(f"Cartella sul server: progetti/{_projects.files.relpath(_turn().user_id, p)}/")
     return "\n".join(lines)
@@ -589,21 +773,10 @@ async def project_note_read(note_id: int) -> str:
 
 class DrawingInput(BaseModel):
     project_id: int
-    kind: Literal["collegamenti", "blocchi", "vista", "prodotto"] = Field(description=(
-        "collegamenti = schema elettrico pin per pin; blocchi = come sono collegate le parti del sistema; "
-        "vista = disegno tecnico quotato in mm (custodia, staffa, mobile, pianta); prodotto = design del prodotto "
-        "finito come lo vede chi lo usa (viste a colori, materiali, varianti di colore)"))
-    title: str = Field(description="Es. 'Collegamenti', 'Architettura', 'Custodia'. Stesso titolo = nuova versione")
-    spec: dict | str = Field(description=(
-        "Oggetto JSON del disegno, nel formato del tipo scelto (vedi le istruzioni dell'Officina). "
-        "collegamenti: {components:[{id,name,note?,role?:'mcu'}], nets:[{name,type?,pins:['id.PIN',…]}], notes?}. "
-        "blocchi: {blocks:[{id,label,detail?,group?}], links:[{from,to,label?,both?}], notes?}. "
-        "vista: {units:'mm', views:[{name, shapes:[{type:'rect'|'circle'|'line'|'polyline'|'polygon'|'text'|'dim',"
-        " …, label?, fill?, style?}]}], notes?}. "
-        "prodotto: {title, tagline?, size?, views:[{name, shapes:[{type:'rect'|'circle'|'ellipse'|'polygon'|"
-        "'polyline'|'path'|'text', …, color:'body'|'strap'|'accent'|'screen'|…|'#RRGGBB', finish:'matte'|'gloss'|"
-        "'metal'|'glass'|'screen'|'fabric'|'flat'}]}], colorways:[{name, colors:{body:'#…', strap:'#…', "
-        "accent:'#…'}}], materials:[{part, material, color?}], features:[…], notes?}"))
+    kind: Literal["collegamenti", "blocchi", "vista", "prodotto"]
+    title: str = Field(description="Stesso titolo = nuova versione")
+    spec: dict | str = Field(description="JSON del disegno nel formato del tipo (formati ed esempi: "
+                                         "read_reference('disegni.md'))")
     drawing_id: int | None = Field(default=None, description="Per sostituire un disegno esistente")
 
 
@@ -633,7 +806,11 @@ async def project_drawing_save(project_id: int, kind: str, title: str, spec, dra
         d = next((x for x in p["drawings"] if x["id"] == did), None) if p else None
         if p and d:
             where = f" File sul server: progetti/{_projects.files.relpath(uid, p, drawing_path(d))}"
-    return f"Disegno salvato (drawing_id={did}): si vede nell'app, nella scheda del progetto.{where}"
+    warn = ""
+    if getattr(_projects, "last_unchanged", False):
+        warn = ("\nATTENZIONE: forme e misure sono IDENTICHE alla versione precedente (sono cambiati solo colori o "
+                "testi). Se l'utente ha chiesto un design diverso, ripensa forme e proporzioni e salva di nuovo.")
+    return f"Disegno salvato (drawing_id={did}): si vede nell'app, nella scheda del progetto.{where}{warn}"
 
 
 @tool
@@ -659,8 +836,9 @@ async def project_status(project_id: int, status: Literal["active", "paused", "d
 
 class DeleteInput(BaseModel):
     project_id: int
-    what: Literal["project", "part", "step", "note", "drawing"]
-    item_id: int | None = Field(default=None, description="part_id, numero del passo, note_id o drawing_id")
+    what: Literal["project", "part", "step", "note", "drawing", "cad", "pcb"]
+    item_id: int | None = Field(default=None,
+                                description="part_id, numero del passo, note_id, drawing_id, cad_id o pcb_id")
 
 
 @tool(args_schema=DeleteInput)
@@ -671,6 +849,7 @@ async def project_delete(project_id: int, what: str, item_id: int | None = None)
         return "Officina non disponibile."
     t = _turn()
     if not DELETE_WORDS.search(t.user_text or ""):
+        t.refused_actions.append("eliminazione")
         return "NON eliminato: l'utente non ha chiesto di eliminare. Chiedi prima se vuole davvero cancellarlo."
     uid = t.user_id
     if what != "project":
@@ -692,7 +871,7 @@ async def project_delete(project_id: int, what: str, item_id: int | None = None)
         return {"status": "done" if ok else "failed",
                 "message": f"Progetto «{p['title']}» eliminato" if ok else "Progetto non trovato"}
 
-    return at._propose("project.delete", f"Elimina il progetto «{p['title']}»",
+    return await at._propose("project.delete", f"Elimina il progetto «{p['title']}»",
                        f"{len(p['parts'])} componenti, {len(p['steps'])} passi, {len(p['notes'])} note e "
                        f"{len(p['drawings'])} disegni.", execute,
                        ["Si cancellano anche codice e schemi salvati",

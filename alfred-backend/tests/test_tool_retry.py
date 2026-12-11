@@ -61,3 +61,34 @@ def test_gives_up_with_last_error():
     steady["qwen"] = Agent([ERR, ERR])
     with pytest.raises(Exception, match="tool_use_failed"):
         asyncio.run(b._invoke_agent(Agent([ERR]), ["msg"], "officina"))
+
+
+def test_structured_output_falls_back_to_json_schema():
+    from alfred_agents.brain import Learned, _Robust
+
+    class Fmt:
+        async def parse(self, model, msgs):
+            return model(memories=[])
+
+    r = _Robust(Agent([ERR]), Fmt(), Learned)
+    assert asyncio.run(r.ainvoke(["prompt"])) == Learned(memories=[])
+    r = _Robust(Agent([ValueError("x")]), Fmt(), Learned)
+    with pytest.raises(ValueError):
+        asyncio.run(r.ainvoke(["prompt"]))
+
+
+def test_risposta_onesta_sulle_azioni_da_confermare():
+    """'Eliminato!' mentre la card aspetta la conferma: la risposta deve dirlo."""
+    from alfred_agents.service import honest_reply
+    from alfred_agents.tools import Turn
+    t = Turn(user_id="u")
+    assert honest_reply("Fatto, progetto eliminato.", t) == "Fatto, progetto eliminato."
+    t.pending_actions.append("Elimina il progetto «Bionny»")
+    out = honest_reply("Il progetto è stato eliminato.", t)
+    assert "Non è ancora fatto" in out and "Bionny" in out
+    ok = "Ti ho mostrato la card: conferma e lo elimino."
+    assert honest_reply(ok, t) == ok
+    t2 = Turn(user_id="u")
+    t2.refused_actions.append("eliminazione")
+    assert "non ho cancellato nulla" in honest_reply("Ho eliminato il progetto.", t2)
+    assert honest_reply("Ecco i tuoi progetti.", t2) == "Ecco i tuoi progetti."

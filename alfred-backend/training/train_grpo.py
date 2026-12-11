@@ -24,32 +24,34 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from alfred_agents.experts.problems import generate  # noqa: E402
-from alfred_agents.experts.verify import reward  # noqa: E402
-
-SYSTEM = ("Sei l'ingegnere meccanico di Alfred. Risolvi il problema: dati, ipotesi, formule, calcoli con le unità, "
-          "verifica dell'ordine di grandezza. Rispondi in italiano e chiudi con una riga 'Risposta: <numero> <unità>'.")
+from alfred_agents.experts import catalog  # noqa: E402
 
 
-def dataset(n: int, seed: int):
+def dataset(n: int, seed: int, domain: str = "meccanica"):
     from datasets import Dataset
+    d = catalog.get(domain)
     rows = []
-    for p in generate(n, seed=seed):
-        rows.append({"prompt": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": p.question}],
-                     "answer": p.answer, "unit": p.unit, "rel_tol": p.rel_tol, "family": p.family})
+    for p in d.generate(n, seed=seed):
+        rows.append({"prompt": [{"role": "system", "content": d.system}, {"role": "user", "content": p.question}],
+                     "answer": 0.0 if p.kind == "codice" else p.answer, "unit": p.unit, "rel_tol": p.rel_tol,
+                     "family": p.family, "kind": p.kind, "tests": p.tests})
     return Dataset.from_list(rows)
 
 
-def correctness(completions, answer, unit, rel_tol, **_):
+def correctness(completions, answer, unit, rel_tol, kind=None, tests=None, **_):
+    """Premio verificabile: numeri con pint e tolleranza, codice con i test nella sandbox."""
     out = []
-    for c, a, u, t in zip(completions, answer, unit, rel_tol):
+    kind = kind or ["numero"] * len(completions)
+    tests = tests or [[]] * len(completions)
+    for c, a, u, t, k, ts in zip(completions, answer, unit, rel_tol, kind, tests):
         text = c[-1]["content"] if isinstance(c, list) else str(c)
-        out.append(reward(text, a, u, t))
+        out.append(catalog.reward_for({"kind": k, "answer": a, "unit": u, "rel_tol": t, "tests": ts}, text))
     return out
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--domain", default="meccanica", choices=catalog.NAMES)
     ap.add_argument("--model", required=True, help="modello ingegnere (uscita di train_cpt.py) o il base")
     ap.add_argument("--sft-adapter", default=None, help="adattatore LoRA dello SFT da cui partire")
     ap.add_argument("--out", required=True)
@@ -65,7 +67,7 @@ def main() -> None:
     from peft import LoraConfig
     from trl import GRPOConfig, GRPOTrainer
 
-    ds = dataset(args.n, args.seed)
+    ds = dataset(args.n, args.seed, args.domain)
     model = args.model
     peft_config = LoraConfig(r=32, lora_alpha=64, lora_dropout=0.0, target_modules="all-linear",
                              task_type="CAUSAL_LM")

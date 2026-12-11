@@ -1,29 +1,29 @@
 package com.alfred.app.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -53,8 +53,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,7 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.alfred.app.net.StudyCard
+import com.alfred.app.net.StudyPdf
 import com.alfred.app.net.StudyCardItem
 import com.alfred.app.net.StudyPath
 import com.alfred.app.net.StudyTopic
@@ -88,21 +86,28 @@ import java.util.Locale
 @Composable
 fun StudyScreen(vm: MainViewModel, padding: PaddingValues, onAskAlfred: (String) -> Unit) {
     val data by vm.study.collectAsStateWithLifecycle()
-    // sessione di ripasso: copia delle schede di oggi (filtrate per percorso se scelto)
-    var session by remember { mutableStateOf<List<StudyCard>?>(null) }
+    val session by vm.studySession.collectAsStateWithLifecycle()
+    val report by vm.studyReport.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val pdfAction = rememberPdfAction(settings)
+    var choose by remember { mutableStateOf<StudyPath?>(null) }
 
     LaunchedEffect(Unit) { vm.requestStudy() }
 
     Box(Modifier.fillMaxSize().padding(padding)) {
         val d = data
+        val s = session
         when {
-            session != null -> {
-                BackHandler { session = null; vm.requestStudy() }
-                ReviewSession(
-                    cards = session!!,
-                    onAnswer = { card, correct, last -> vm.studyReview(card, correct, finished = last) },
-                    onDelete = { card -> vm.studyDeleteCard(card.id) },
-                    onClose = { session = null; vm.requestStudy() },
+            s != null -> {
+                BackHandler { vm.closeStudySession() }
+                StudySessionScreen(
+                    session = s,
+                    report = report,
+                    onAnswer = { item, correct -> vm.studyAnswer(s.sessionId, item, correct) },
+                    onFinish = { vm.studyFinish(s.sessionId) },
+                    onClose = { vm.closeStudySession() },
+                    onAsk = { vm.closeStudySession(); onAskAlfred(it) },
+                    onRetryErrors = { vm.studyStart(s.pathId, "errori") },
                 )
             }
             d == null -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Orange)
@@ -112,15 +117,19 @@ fun StudyScreen(vm: MainViewModel, padding: PaddingValues, onAskAlfred: (String)
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (d.due.isNotEmpty()) item(key = "due") {
-                    DueBanner(d.due.size, d.paths.count { it.due > 0 }) { session = d.due }
+                val dueAll = d.paths.sumOf { it.due + it.exDue }
+                if (dueAll > 0) item(key = "due") {
+                    DueBanner(dueAll, d.paths.count { it.due + it.exDue > 0 }) { vm.studyStart(null, "oggi") }
                 }
                 items(d.paths, key = { it.id }) { p ->
                     PathCard(
                         p,
-                        onReview = { session = d.due.filter { it.pathId == p.id } },
+                        onReview = { choose = p },
+                        onToday = { vm.studyStart(p.id, "oggi") },
                         onTopic = { idx, status -> vm.studyTopic(p, idx, status) },
                         onAsk = onAskAlfred,
+                        onPdf = { kind, solutions -> pdfAction(StudyPdf(p.id, kind, solutions,
+                            title = (if (kind == "corso") "Corso: " else "Esercizi: ") + p.subject), false) },
                         onArchive = { vm.studyArchive(p) },
                         onDelete = { vm.studyDeletePath(p) },
                         onDeleteTopic = { idx -> vm.studyDeleteTopic(p, idx) },
@@ -136,6 +145,11 @@ fun StudyScreen(vm: MainViewModel, padding: PaddingValues, onAskAlfred: (String)
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
     }
+    choose?.let { p ->
+        ReviewModeDialog(p, data?.modes ?: emptyMap(),
+            onStart = { mode, topics -> choose = null; vm.studyStart(p.id, mode, topics) },
+            onDismiss = { choose = null })
+    }
 }
 
 @Composable
@@ -145,7 +159,8 @@ private fun DueBanner(cards: Int, paths: Int, onStart: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Ripasso di oggi", color = Color.White, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium)
-                Text("$cards schede" + if (paths > 1) " da $paths percorsi" else "", color = Color.White.copy(alpha = 0.9f))
+                Text("$cards tra schede ed esercizi" + if (paths > 1) " da $paths percorsi" else "",
+                    color = Color.White.copy(alpha = 0.9f))
             }
             Button(onClick = onStart, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Orange)) {
                 Text("Inizia")
@@ -154,12 +169,15 @@ private fun DueBanner(cards: Int, paths: Int, onStart: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PathCard(
     p: StudyPath,
     onReview: () -> Unit,
+    onToday: () -> Unit,
     onTopic: (Int, String) -> Unit,
     onAsk: (String) -> Unit,
+    onPdf: (kind: String, solutions: Boolean) -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
     onDeleteTopic: (Int) -> Unit,
@@ -171,6 +189,7 @@ private fun PathCard(
     var confirmArchive by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var topicToDelete by remember { mutableStateOf<StudyTopic?>(null) }
+    var lessonOf by remember { mutableStateOf<StudyTopic?>(null) }
     val done = p.topics.count { it.status == "done" }
     val current = p.topics.firstOrNull { it.status == "doing" }
     Card(colors = CardDefaults.cardColors(containerColor = OrangeSoft), shape = RoundedCornerShape(18.dp)) {
@@ -192,6 +211,25 @@ private fun PathCard(
                             menu = false; onAsk("Preparami nuove schede di ripasso per ${p.subject}" +
                                 (current?.let { " sulla tappa \"${it.title}\"" } ?: ""))
                         })
+                        DropdownMenuItem(text = { Text("Scheda di esercizi e quiz") }, onClick = {
+                            menu = false; onAsk("Preparami una scheda di esercizi e quiz per ${p.subject}" +
+                                (current?.let { " sulla tappa \"${it.title}\"" } ?: ""))
+                        })
+                        DropdownMenuItem(text = { Text("Scrivi le lezioni mancanti") }, onClick = {
+                            menu = false; onAsk("Scrivi le lezioni mancanti del percorso di ${p.subject}, così il PDF " +
+                                "del corso è completo")
+                        })
+                        DropdownMenuItem(text = { Text("PDF del corso") },
+                            leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
+                            onClick = { menu = false; onPdf("corso", true) })
+                        if (p.quizzes + p.exercises > 0) {
+                            DropdownMenuItem(text = { Text("PDF esercizi con soluzioni") },
+                                leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
+                                onClick = { menu = false; onPdf("esercizi", true) })
+                            DropdownMenuItem(text = { Text("PDF esercizi senza soluzioni") },
+                                leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
+                                onClick = { menu = false; onPdf("esercizi", false) })
+                        }
                         DropdownMenuItem(text = { Text("Archivia percorso") },
                             onClick = { menu = false; confirmArchive = true })
                         DropdownMenuItem(text = { Text("Elimina percorso", color = Danger) },
@@ -206,18 +244,24 @@ private fun PathCard(
                 modifier = Modifier.fillMaxWidth(), color = Orange, trackColor = Color.White,
             )
             Text(
-                "Tappe $done/${p.topics.size} · schede imparate ${p.cardsKnown}/${p.cards}" + nextReview(p),
+                "Tappe $done/${p.topics.size} · schede imparate ${p.cardsKnown}/${p.cards}" +
+                    (if (p.quizzes + p.exercises > 0) " · ${p.quizzes} quiz, ${p.exercises} esercizi" else "") + nextReview(p),
                 style = MaterialTheme.typography.labelMedium, color = TextSecondary, modifier = Modifier.padding(top = 4.dp),
             )
+            p.sessions.firstOrNull()?.let { last ->
+                Text("Ultimo ripasso (${MODE_NAMES[last.mode] ?: last.mode}): ${last.correct}/${last.total}" +
+                    (last.grade?.let { " · voto " + "%.1f".format(it).replace('.', ',') } ?: ""),
+                    style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+            }
             current?.let {
                 Text("In corso: ${it.title}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(top = 6.dp))
             }
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (p.due > 0) Button(onClick = onReview, colors = ButtonDefaults.buttonColors(containerColor = Orange)) {
-                    Text("Ripassa ${p.due}")
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (p.due + p.exDue > 0) Button(onClick = onToday, colors = ButtonDefaults.buttonColors(containerColor = Orange)) {
+                    Text("Oggi ${p.due + p.exDue}")
                 }
+                OutlinedButton(onClick = onReview) { Text("Ripasso", color = Orange) }
                 TextButton(onClick = { open = !open }) {
                     Text(if (open) "Nascondi tappe" else "Tappe", color = Orange)
                     Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = Orange)
@@ -227,9 +271,15 @@ private fun PathCard(
                 }
             }
             if (open) p.topics.forEach { t ->
-                TopicRow(t.idx, t.title, t.status, onStatus = { onTopic(t.idx, it) }, onDelete = { topicToDelete = t })
+                TopicRow(t.idx, t.title, t.status, onStatus = { onTopic(t.idx, it) }, onDelete = { topicToDelete = t },
+                    onLesson = if (p.lessons.any { it.topicIdx == t.idx }) ({ lessonOf = t }) else null)
             }
             if (showCards) p.cardList.forEach { c -> CardRow(c) { onDeleteCard(c.id) } }
+        }
+    }
+    lessonOf?.let { t ->
+        p.lessons.firstOrNull { it.topicIdx == t.idx }?.let { l ->
+            LessonDialog("${t.idx}. ${t.title}", l) { lessonOf = null }
         }
     }
     if (confirmArchive) AlertDialog(
@@ -284,7 +334,10 @@ private fun nextReview(p: StudyPath): String {
 }
 
 @Composable
-private fun TopicRow(idx: Int, title: String, status: String, onStatus: (String) -> Unit, onDelete: () -> Unit) {
+private fun TopicRow(
+    idx: Int, title: String, status: String, onStatus: (String) -> Unit, onDelete: () -> Unit,
+    onLesson: (() -> Unit)? = null,
+) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -298,118 +351,22 @@ private fun TopicRow(idx: Int, title: String, status: String, onStatus: (String)
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(10.dp))
-            Text("$idx. $title", style = MaterialTheme.typography.bodyMedium,
+            Text("$idx. $title", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
                 color = if (status == "done") TextSecondary else Color.Unspecified)
+            if (onLesson != null) TextButton(onClick = onLesson) {
+                Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = Orange, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Lezione", color = Orange)
+            }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (onLesson != null) DropdownMenuItem(text = { Text("Leggi la lezione") }, onClick = { menu = false; onLesson() })
             listOf("done" to "Fatta", "doing" to "In corso", "todo" to "Da fare").filter { it.first != status }.forEach { (s, l) ->
                 DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; onStatus(s) })
             }
             DropdownMenuItem(text = { Text("Elimina tappa", color = Danger) },
                 leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = Danger) },
                 onClick = { menu = false; onDelete() })
-        }
-    }
-}
-
-// ------------------------------------------------------------------------------------- ripasso a schede
-@Composable
-private fun ReviewSession(
-    cards: List<StudyCard>,
-    onAnswer: (StudyCard, Boolean, Boolean) -> Unit,
-    onDelete: (StudyCard) -> Unit,
-    onClose: () -> Unit,
-) {
-    var index by rememberSaveable { mutableIntStateOf(0) }
-    var revealed by rememberSaveable { mutableStateOf(false) }
-    val results = remember { mutableStateListOf<Boolean>() }
-    var removed by rememberSaveable { mutableIntStateOf(0) }
-
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (index < cards.size) "Scheda ${index + 1} di ${cards.size}" else "Ripasso finito",
-                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Esci") }
-        }
-        LinearProgressIndicator(progress = { index.toFloat() / cards.size.coerceAtLeast(1) },
-            modifier = Modifier.fillMaxWidth(), color = Orange, trackColor = OrangeSoft)
-        Spacer(Modifier.height(24.dp))
-
-        if (index >= cards.size) {
-            val ok = results.count { it }
-            val total = cards.size - removed
-            Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center) {
-                Text(if (ok == total) "🎉" else "💪", style = MaterialTheme.typography.displayMedium)
-                Text("$ok su $total", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    if (ok == total) "Tutte giuste: ci rivediamo tra qualche giorno."
-                    else "Quelle sbagliate tornano domani, le altre più avanti.",
-                    color = TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp),
-                )
-                Spacer(Modifier.height(24.dp))
-                Button(onClick = onClose, colors = ButtonDefaults.buttonColors(containerColor = Orange)) { Text("Fine") }
-            }
-            return@Column
-        }
-
-        val card = cards[index]
-        Card(
-            Modifier.fillMaxWidth().weight(1f).clickable(enabled = !revealed) { revealed = true },
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-            shape = RoundedCornerShape(20.dp),
-        ) {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(card.subject, color = Orange, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(12.dp))
-                Text(card.front, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center)
-                AnimatedContent(targetState = revealed, label = "risposta") { shown ->
-                    if (shown) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spacer(Modifier.height(20.dp))
-                        Box(Modifier.heightIn(min = 1.dp).fillMaxWidth().background(OrangeSoft, RoundedCornerShape(12.dp))
-                            .padding(16.dp)) {
-                            Text(card.back, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth())
-                        }
-                    } else Text("Pensa alla risposta, poi tocca per vederla", color = TextSecondary,
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 20.dp))
-                }
-            }
-        }
-        // scheda sbagliata o inutile: si elimina e si passa alla prossima (non conta nel punteggio)
-        TextButton(
-            onClick = {
-                onDelete(card)
-                removed++
-                index++
-                revealed = false
-            },
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        ) {
-            Icon(Icons.Outlined.DeleteOutline, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Elimina questa scheda", color = TextSecondary)
-        }
-        if (!revealed) {
-            Button(onClick = { revealed = true }, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Orange)) { Text("Mostra la risposta") }
-        } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            fun answer(correct: Boolean) {
-                results += correct
-                onAnswer(card, correct, index == cards.lastIndex)
-                index++
-                revealed = false
-            }
-            OutlinedButton(onClick = { answer(false) }, modifier = Modifier.weight(1f)) {
-                Text("Non la sapevo", color = Danger)
-            }
-            Button(onClick = { answer(true) }, modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = Online)) { Text("La sapevo") }
         }
     }
 }

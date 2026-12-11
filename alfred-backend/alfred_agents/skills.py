@@ -117,3 +117,19 @@ class SkillRegistry:
     def label(self, name: str) -> str:
         s = self.skills.get(name)
         return s.label if s else name
+
+
+def address_line(profile: dict | None) -> str:
+    """Come Alfred si rivolge a questa persona, deciso dal profilo e non lasciato al modello:
+    adulti → "signore"/"signora" e del Lei; ragazzi di casa → per nome e del tu."""
+    p = profile or {}
+    name = str(p.get("name") or "").strip()
+    try:
+        minor = p.get("age") is not None and int(p["age"]) < 18
+    except (TypeError, ValueError):
+        minor = False
+    if minor and name:
+        return f"Ti rivolgi a {name} per nome e gli dai del tu (è un ragazzo di casa)."
+    title = "signora" if str(p.get("sex") or "").upper().startswith("F") else "signore"
+    return (f"Ti rivolgi all'utente con «{title}» e gli dai del Lei, anche nei saluti (\"Buongiorno, {title}.\", \"Buonasera, {title}.\"): "
+            "non usare il suo nome di battesimo e non dargli del tu.")

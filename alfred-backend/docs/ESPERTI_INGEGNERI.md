@@ -1,8 +1,8 @@
-# Esperti ingegneri: l'ingegnere meccanico di Alfred
+# Esperti ingegneri di Alfred: meccanico, elettrico, informatico, biochimico
 
 > Come si costruisce un esperto vero: conoscenza da fonti aggiornate ogni settimana, metodo, ragionamento
-> verificato e strumenti di calcolo. Si parte dalla meccanica; biochimica e le altre discipline seguono lo stesso
-> schema (ultima sezione). Il percorso hardware (GPU in casa, vLLM, Tailscale) è in
+> verificato e strumenti di calcolo. La guida usa la meccanica come esempio; le altre tre discipline funzionano
+> allo stesso modo (sezione 10, con i loro strumenti e comandi). Il percorso hardware (GPU in casa, vLLM, Tailscale) è in
 > [`PIANO_MODELLI_IN_CASA.md`](PIANO_MODELLI_IN_CASA.md); il fine-tuning di base in [`GUIDA_MODELLI.md`](GUIDA_MODELLI.md).
 
 ## Indice
@@ -16,7 +16,7 @@
 7. [Il ciclo: settimana per settimana, trimestre per trimestre](#7-il-ciclo-settimana-per-settimana-trimestre-per-trimestre)
 8. [Tempi e costi](#8-tempi-e-costi)
 9. [Limiti, detti onestamente](#9-limiti-detti-onestamente)
-10. [Aggiungere biochimica (o un'altra disciplina)](#10-aggiungere-biochimica-o-unaltra-disciplina)
+10. [Le quattro discipline e come aggiungerne altre](#10-le-quattro-discipline-e-come-aggiungerne-altre)
 11. [Problemi comuni](#11-problemi-comuni)
 
 ---
@@ -305,19 +305,39 @@ i tuoi manuali 100-300 mila token ciascuno.
 
 ---
 
-## 10. Aggiungere biochimica (o un'altra disciplina)
+## 10. Le quattro discipline e come aggiungerne altre
 
-1. **Fonti** in `domains.py`: una nuova `DomainSources` (categorie Wikipedia "Biochimica", "Enzimologia"…;
-   arXiv `q-bio.BM`, `q-bio.MN`, `physics.chem-ph`; per la biochimica conviene aggiungere una fonte
-   **PubMed Central Open Access**, sul modello di `Arxiv`, che prende solo gli articoli con licenza CC).
-2. **Skill** `skills/biochimica/SKILL.md` con il metodo della disciplina.
-3. **Strumenti** deterministici: stechiometria e soluzioni (pint), cinetica enzimatica (Michaelis-Menten), pH
-   e tamponi (Henderson-Hasselbalch), e librerie consolidate (RDKit per le molecole, Biopython per sequenze), più
-   le banche dati già usate dalla ricerca deep web (PubMed, UniProt).
-4. **Problemi verificabili** in un `problems_biochimica.py` sul modello di `problems.py` (concentrazioni,
-   diluizioni, Km/Vmax da dati, pH di tamponi, masse molecolari).
-5. Il resto (corpus settimanale, biblioteca, CPT, SFT, GRPO, banco) funziona uguale. Il CPT si fa una volta
-   sola su **tutte** le discipline insieme: un solo base di famiglia, un adattatore per disciplina.
+| Disciplina (`--domain`) | Esperto | Strumenti | Problemi verificabili (SFT, GRPO, banco) | Fonti del corpus |
+|---|---|---|---|---|
+| `meccanica` | Ingegnere meccanico | travi, sezioni, materiali, formule, calcolatore | 15 famiglie (travi, alberi, molle, bulloni, recipienti…) | Wikipedia, arXiv (physics, cs.CE), OpenStax fisica |
+| `elettrica` | Elettrotecnico | **risolutore di circuiti** (analisi nodale DC e AC, op-amp ideali), formule (LED, partitori E24, cavi e sezioni, batterie, regolatori, buck, RC, LC, trifase, MOSFET, serie E) | 9 famiglie (LED, partitori, RC, autonomia, cavi, trifase, regolatori, LC, buck) | Wikipedia, arXiv (eess), OpenStax fisica (elettromagnetismo) |
+| `informatica` | Informatico | **esecuzione di Python con test** in sandbox, misura della complessità, SQL su database di prova | 10 famiglie di esercizi di codice, verificati dai test (RLE, intervalli, parentesi, numeri romani, isole, LIS, parser, LRU, anagrammi, n-esimo primo) | Wikipedia, arXiv (cs.DS, cs.SE, cs.DC, cs.DB…), OpenStax Python e data science |
+| `biochimica` | Biochimico | soluzioni e diluizioni, masse molari, tamponi (pKa, Tris con la temperatura), Beer-Lambert, Michaelis-Menten e **stima di Km e Vmax dai dati**, **sequenze** (Tm, primer, traduzione, ORF, restrizione) e proteine (Biopython) | 9 famiglie (pesate, diluizioni, pH, Beer-Lambert, cinetica, masse molari, DNA nM, crescita, centrifuga) | Wikipedia, arXiv (q-bio), OpenStax biologia, chimica, microbiologia |
+
+Per gli esercizi di codice il premio non è un numero: il codice della risposta gira nella sandbox con i test
+nascosti (1 = tutti superati, 0,1 × frazione superata altrimenti).
+
+**Comandi per disciplina** (uguali a quelli della meccanica, con `--domain`):
+```bash
+python training/make_sft.py --domain elettrica --n 6000            # → training/data/elettrica/
+python training/train_grpo.py --domain informatica --model … --out lora/informatica-AAAA-MM
+python training/bench_mech.py --domain biochimica --url … --models base,biochimica --tools
+docker compose run --rm alfred python scripts/corpus_update.py --domain elettrica   # primo riempimento
+```
+Il corpus si aggiorna da solo per **tutte** le discipline nel giro settimanale; il CPT si fa una volta sola su
+tutte insieme (un solo base di famiglia), poi un adattatore LoRA per disciplina:
+`EXPERT_MODELS=meccanica:meccanica,elettrica:elettrica,informatica:informatica,biochimica:biochimica`.
+
+**Aggiungere un'altra disciplina** (chimica, civile, aerospaziale…):
+1. fonti in `alfred_agents/experts/domains.py` (categorie Wikipedia, arXiv, libri OpenStax);
+2. skill in `skills/<nome>/SKILL.md` (metodo, sicurezza, strumenti);
+3. strumenti deterministici in `alfred_agents/experts/tools_<nome>.py` e collegamento in `tools.py`;
+4. problemi verificabili in `problems_<nome>.py` e una voce in `catalog.py`;
+5. esempi per il router (`skills/alfred/SKILL.md`, `router_seed.jsonl`) e `train_router.py`.
+
+**Sicurezza per disciplina**: elettrica (lavori sulla rete solo da elettricisti abilitati, CEI 64-8, DM 37/08);
+informatica (codice sicuro, niente strumenti offensivi); biochimica (biosicurezza: niente potenziamento di
+patogeni, tossine o aggiramento dei controlli).
 
 ---
 
@@ -334,3 +354,29 @@ i tuoi manuali 100-300 mila token ciascuno.
 | CPT: "ATTENZIONE: dimentica" | troppo poco ripasso o learning rate alto | `--replay-general 0.1 --replay-chat 0.1`, `--lr 5e-6` |
 | GRPO: reward ferma a 0 | il modello non scrive "Risposta:" | più SFT prima del rinforzo; controlla `formato_ok` nel banco |
 | Il banco con strumenti è più basso di quello puro | il modello sbaglia le chiamate | più esempi "con strumenti" nello SFT (`--tools 0.8`) |
+
+---
+
+## 11. Gli ingegneri su RunPod Serverless, e quanto costano
+
+Un solo endpoint vLLM serve la base (Qwen3.5-9B) e tutti gli adattatori LoRA; si spegne quando non serve.
+
+1. RunPod → Serverless → template **vLLM**: modello base, `ENABLE_LORA=true`, gli adattatori (da un network volume
+   o da Hugging Face privato), GPU da 48 GB (A6000/A40; L40S se vuoi più velocità), **FlashBoot** attivo,
+   worker minimi 0, idle timeout 60–120 s (resta acceso per tutta una conversazione).
+2. Nel `.env` di Alfred (il template espone un'API compatibile OpenAI):
+   ```
+   LOCAL_LLM_URL=https://api.runpod.ai/v2/<ID_ENDPOINT>/openai/v1
+   LOCAL_LLM_KEY=<chiave API RunPod>
+   LOCAL_LLM_TIMEOUT=120            # la prima domanda dopo una pausa aspetta il caricamento del modello
+   EXPERT_MODELS=meccanica:meccanica,elettrica:elettrica,informatica:informatica,biochimica:biochimica
+   LOCAL_LLM_GPU_HOURLY=1.22        # prezzo orario della GPU scelta, per il contatore
+   LOCAL_LLM_IDLE_S=90              # lo stesso idle timeout dell'endpoint
+   ```
+3. Se l'endpoint sbaglia o non risponde in tempo, risponde lo stesso esperto su Groq.
+
+**Contatore dei consumi** (`alfred_agents/usage.py`): ogni chiamata ai modelli viene registrata per giorno, utente,
+agente, fornitore e modello. Groq: token × listino (`USAGE_PRICES` se cambia); endpoint nostro: secondi di GPU ×
+prezzo orario, più l'attesa fatturata dopo ogni raffica di chiamate. Si vede in app (Impostazioni → Consumi AI),
+con `GET /usage?days=30` o chiedendo ad Alfred «quanto sto spendendo?». La visione delle foto (cibo, corpo) usa un
+client a parte e non è ancora contata.

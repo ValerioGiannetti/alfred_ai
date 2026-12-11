@@ -2,4 +2,6 @@
 <!-- File che l'app condivide con altre app (es. i disegni dell'Officina come PNG) -->
 <paths>
     <cache-path name="condivisi" path="condivisi/" />
+    <cache-path name="modelli" path="modelli/" />
+    <cache-path name="foto" path="foto/" />
 </paths>

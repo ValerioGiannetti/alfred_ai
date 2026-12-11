@@ -188,3 +188,42 @@
 {"text": "Calcola le reazioni vincolari di una trave appoggiata con un carico a un terzo", "experts": ["meccanica"]}
 {"text": "Che coppia serve per far girare la ruota del robot con 2 kg a 0,5 m/s?", "experts": ["meccanica"]}
 {"text": "La staffa stampata in PETG per il bracciale regge se cade da un metro?", "experts": ["meccanica"]}
+{"text": "Che resistenza devo mettere per un LED rosso a 5 V con 15 mA?", "experts": ["elettrica"]}
+{"text": "Quanto dura una batteria da 300 mAh se il dispositivo consuma in media 2 mA?", "experts": ["elettrica"]}
+{"text": "Che sezione di cavo serve per una stufa da 3 kW a 30 metri dal quadro?", "experts": ["elettrica"]}
+{"text": "Calcolami un filtro passa basso RC con taglio a 1 kHz", "experts": ["elettrica"]}
+{"text": "Dimensiona un convertitore buck da 12 V a 5 V e 2 A", "experts": ["elettrica"]}
+{"text": "Quanto scalda un regolatore lineare da 9 a 3,3 V con 300 mA?", "experts": ["elettrica"]}
+{"text": "Rivedi questa funzione Python e dimmi se ha bug", "experts": ["informatica"]}
+{"text": "Qual è l'algoritmo più efficiente per trovare i duplicati in una lista di un milione di elementi?", "experts": ["informatica"]}
+{"text": "Perché questa query SQL con tre join è lenta?", "experts": ["informatica"]}
+{"text": "Progettami l'architettura di un servizio di notifiche con code e retry", "experts": ["informatica"]}
+{"text": "Scrivi e testa una funzione che valida un codice fiscale", "experts": ["informatica"]}
+{"text": "Che complessità ha questo algoritmo e come lo migliorerei?", "experts": ["informatica"]}
+{"text": "Quanti grammi di NaCl servono per 500 mL di soluzione a 150 mM?", "experts": ["biochimica"]}
+{"text": "Come preparo un litro di tampone Tris 50 mM a pH 7,5?", "experts": ["biochimica"]}
+{"text": "Calcola la temperatura di melting di questo primer: AGCTAGGCTAGCTAGCTTAG", "experts": ["biochimica"]}
+{"text": "Stima Km e Vmax da queste velocità a diverse concentrazioni di substrato", "experts": ["biochimica"]}
+{"text": "Come si purifica una proteina con il tag di istidine?", "experts": ["biochimica"]}
+{"text": "Diluisci una soluzione stock 10x per avere 50 mL di 1x", "experts": ["biochimica"]}
+{"text": "Trova la forma della staffa più leggera che regge 200 N a sbalzo", "experts": ["officina"]}
+{"text": "Avvia una missione di scoperta per un filtro con meno componenti", "experts": ["officina"]}
+{"text": "Riprendi il progetto del bracciale per il battito cardiaco", "experts": ["officina"]}
+{"text": "Fammi il modello 3D del bracciale fitness", "experts": ["officina"]}
+{"text": "Mostrami l'ologramma del progetto Bionny", "experts": ["officina"]}
+{"text": "Aggiungi un sensore di passi e sonno al progetto del bracciale", "experts": ["officina"]}
+{"text": "Elimina il progetto della stazione meteo", "experts": ["officina"]}
+{"text": "Apri il progetto", "experts": ["officina"]}
+{"text": "Che progetti ho in corso?", "experts": ["officina"]}
+{"text": "Crea un nuovo progetto: cardiofrequenzimetro da polso con BLE", "experts": ["officina"]}
+{"text": "d'ora in poi gli eventi in calendario creali pure da solo senza chiedermi", "experts": []}
+{"text": "cosa hai fatto da solo oggi?", "experts": []}
+{"text": "annulla l'ultima cosa che hai fatto da solo", "experts": []}
+{"text": "quando mi scrive la scuola avvisami subito", "experts": []}
+{"text": "ogni lunedì alle 7 ricordami di portare fuori il vetro", "experts": []}
+{"text": "togli l'autorizzazione a mandare email da solo", "experts": []}
+{"text": "fammi vedere le regole automatiche che ho", "experts": []}
+{"text": "sposta l'allenamento di oggi a domani", "experts": ["personal_trainer"]}
+{"text": "giovedì non posso andare in palestra, facciamolo venerdì", "experts": ["personal_trainer"]}
+{"text": "anticipa l'allenamento alle 18", "experts": ["personal_trainer"]}
+{"text": "d'ora in poi la sessione di gambe mettila il martedì", "experts": ["personal_trainer"]}

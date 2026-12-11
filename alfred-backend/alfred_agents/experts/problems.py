@@ -34,6 +34,9 @@ class Problem:
     tools: list[tuple[str, dict]] = field(default_factory=list)   # (nome tool, argomenti) nell'ordine
     rel_tol: float = 0.015
     heldout: bool = False         # frase riservata al banco di prova
+    kind: str = "numero"          # numero (Risposta: valore unità) | codice (si verifica con i test)
+    tests: list[str] = field(default_factory=list)                # per kind = "codice": assert da superare
+    domain: str = "meccanica"
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -636,10 +639,12 @@ FAMILIES = {f.__name__: f for f in (ss_point, ss_udl, cantilever, ss_udl_inverse
 
 
 def generate(n: int, seed: int = 0, heldout: bool = False, langs: tuple[str, ...] = ("it", "en"),
-             families: list[str] | None = None, it_share: float = 0.6) -> list[Problem]:
+             families: list[str] | None = None, it_share: float = 0.6, catalog: dict | None = None,
+             domain: str = "meccanica", rel_tol: float = 0.015) -> list[Problem]:
     """n problemi riproducibili. heldout=True: solo le frasi riservate (per il banco di prova)."""
     rng = random.Random(seed)
-    fams = [FAMILIES[f] for f in (families or list(FAMILIES))]
+    catalog = catalog or FAMILIES
+    fams = [catalog[f] for f in (families or list(catalog))]
     out: list[Problem] = []
     seen: set[str] = set()
     tries = 0
@@ -653,7 +658,8 @@ def generate(n: int, seed: int = 0, heldout: bool = False, langs: tuple[str, ...
             continue
         seen.add(key)
         out.append(Problem(id=f"{f.__name__}-{key}", family=f.__name__, lang=lang, question=q, answer=float(ans),
-                           unit=unit, unit_label=lab, steps=steps, tools=tools, heldout=ho))
+                           unit=unit, unit_label=lab, steps=steps, tools=tools, heldout=ho, domain=domain,
+                           rel_tol=rel_tol))
     return out
 
 

@@ -81,6 +81,10 @@ services:
       QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
     volumes:
       - qdrant-data:/qdrant/storage
+    # pannello di Qdrant dal tuo PC: togli il commento, poi  ssh -L 6333:127.0.0.1:6333 utente@server
+    # e apri http://localhost:6333/dashboard (chiave = QDRANT_API_KEY). Solo 127.0.0.1: da Internet non si vede.
+    # ports:
+    #   - "127.0.0.1:6333:6333"
     networks:
       - alfred        # solo rete privata: Caddy e Internet non lo vedono
 

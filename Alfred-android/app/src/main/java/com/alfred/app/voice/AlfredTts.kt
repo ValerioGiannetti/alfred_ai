@@ -111,8 +111,19 @@ class AlfredTts(
     companion object {
         private val GOOGLE_NAME = Regex("""-x-([a-z]{3})-(local|network)$""")
 
-        /** Il saluto all'attivazione. */
-        fun greeting(name: String): String =
-            if (name.isBlank()) "Ciao, come posso aiutarti?" else "Ciao ${name.trim()}, come posso aiutarti?"
+        /** Il saluto all'attivazione, con il carattere di Alfred: agli adulti "signore"/"signora" e del Lei. */
+        fun greeting(name: String, addressAs: String = "signore"): String = when {
+            addressAs == "nome" && name.isNotBlank() -> "Dimmi, ${name.trim()}. Come posso aiutarti?"
+            addressAs == "nome" -> "Dimmi, come posso aiutarti?"
+            addressAs == "signora" -> "Signora, come posso aiutarla?"
+            else -> "Signore, come posso aiutarla?"
+        }
+
+        /** Congedo quando chiudi la conversazione ("grazie", "basta così"). */
+        fun goodbye(addressAs: String): String = when (addressAs) {
+            "nome" -> "Va bene, a dopo."
+            "signora" -> "Prego, signora."
+            else -> "Prego, signore."
+        }
     }
 }

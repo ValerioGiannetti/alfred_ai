@@ -2,6 +2,10 @@ package com.alfred.app.ui.screens
 
 import androidx.compose.foundation.background
 import com.alfred.app.ui.components.DrawingViewer
+import com.alfred.app.ui.components.ModelThumbnail
+import com.alfred.app.ui.components.ModelViewer
+import com.alfred.app.net.ProjectModel
+import com.alfred.app.data.AppSettings
 import com.alfred.app.ui.components.DrawingThumbnail
 import com.alfred.app.net.ProjectDrawing
 import androidx.compose.material.icons.outlined.Draw
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -87,6 +92,7 @@ import com.alfred.app.ui.MainViewModel
 import com.alfred.app.ui.theme.Danger
 import com.alfred.app.ui.theme.Online
 import com.alfred.app.ui.theme.Orange
+import kotlinx.coroutines.launch
 import com.alfred.app.ui.theme.OrangeSoft
 import com.alfred.app.ui.theme.TextSecondary
 import java.util.Locale
@@ -101,6 +107,8 @@ fun ProjectsScreen(vm: MainViewModel, padding: PaddingValues, onAskAlfred: (Stri
     val data by vm.projects.collectAsStateWithLifecycle()
     var openNote by remember { mutableStateOf<Pair<Project, ProjectNote>?>(null) }
     var openDrawing by remember { mutableStateOf<Pair<Project, ProjectDrawing>?>(null) }
+    var openModel by remember { mutableStateOf<Pair<Project, ProjectModel>?>(null) }
+    val settings by vm.settings.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf<Project?>(null) }
 
     LaunchedEffect(Unit) { vm.requestProjects() }
@@ -123,9 +131,12 @@ fun ProjectsScreen(vm: MainViewModel, padding: PaddingValues, onAskAlfred: (Stri
                         onPart = { part, status -> vm.projectPart(p, part, status) },
                         onNote = { n -> openNote = p to n },
                         onDrawing = { dr -> openDrawing = p to dr },
+                        settings = settings,
+                        onModel = { m -> openModel = p to m },
                         onAsk = onAskAlfred,
                         onStatus = { st -> vm.projectStatus(p, st) },
                         onDelete = { confirmDelete = p },
+                        vm = vm,
                     )
                 }
             }
@@ -143,6 +154,12 @@ fun ProjectsScreen(vm: MainViewModel, padding: PaddingValues, onAskAlfred: (Stri
         val live = data?.projects?.firstOrNull { it.id == p.id }?.drawings?.firstOrNull { it.id == dr.id }
         if (live != null) DrawingViewer(live, onClose = { openDrawing = null },
             onDelete = { vm.projectDeleteDrawing(p, live); openDrawing = null })
+    }
+    openModel?.let { (p, m) ->
+        // anche il modello aperto si aggiorna quando l'Officina ne salva una nuova versione
+        val live = data?.projects?.firstOrNull { it.id == p.id }?.models?.firstOrNull { it.id == m.id }
+        if (live != null) ModelViewer(live, settings, onClose = { openModel = null },
+            onDelete = { vm.projectDeleteModel(p, live); openModel = null })
     }
     openNote?.let { (p, n) ->
         NoteDialog(n, onClose = { openNote = null }, onDelete = { vm.projectDeleteNote(p, n); openNote = null })
@@ -198,9 +215,12 @@ private fun ProjectCard(
     onPart: (ProjectPart, String) -> Unit,
     onNote: (ProjectNote) -> Unit,
     onDrawing: (ProjectDrawing) -> Unit,
+    settings: AppSettings?,
+    onModel: (ProjectModel) -> Unit,
     onAsk: (String) -> Unit,
     onStatus: (String) -> Unit,
     onDelete: () -> Unit,
+    vm: MainViewModel? = null,
 ) {
     var expanded by rememberSaveable(p.id) { mutableStateOf(startExpanded) }
     var menu by remember { mutableStateOf(false) }
@@ -295,6 +315,53 @@ private fun ProjectCard(
                             PartStatusChip(part.status) { onPart(part, PART_NEXT[part.status] ?: "da comprare") }
                         }
                     }
+                }
+                if (p.models.isNotEmpty()) {
+                    SectionTitle("Modelli 3D")
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        p.models.forEach { m ->
+                            Column(Modifier.width(220.dp).clickable { onModel(m) }) {
+                                ModelThumbnail(m, settings, Modifier.fillMaxWidth().height(150.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)))
+                                Text(m.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                                    modifier = Modifier.padding(top = 4.dp))
+                                Text("3D · v${m.version} · ${m.material.uppercase()}" +
+                                    (m.mass?.let { " · ${"%.0f".format(it)} g" } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
+                        }
+                    }
+                }
+                if (p.pcbs.isNotEmpty()) {
+                    SectionTitle("Circuito stampato")
+                    vm?.let { v -> p.pcbs.forEach { b -> PcbCard(v, p, b, settings) } }
+                } else if (p.drawings.any { it.kind == "collegamenti" }) {
+                    TextButton(onClick = {
+                        onAsk("Officina: fammi il circuito stampato (KiCad) del progetto «${p.title}» dallo schema " +
+                            "dei collegamenti, con il pinout fisico dei moduli")
+                    }) { Text("Crea il circuito stampato (KiCad)", color = Orange) }
+                }
+                if (p.models.isEmpty() && p.drawings.isNotEmpty()) {
+                    // progetti nati prima del laboratorio 3D: solo disegni. L'Officina costruisce il modello CAD
+                    // partendo da disegni e misure, e da lì c'è l'ologramma (costruzione, esploso, pezzi)
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            onAsk("Officina: crea il modello 3D del progetto «${p.title}» dai suoi disegni (cad_from_drawing), " +
+                                "con le stesse misure, così lo vedo in ologramma")
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Outlined.ViewInAr, null, modifier = Modifier.size(18.dp), tint = Orange)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Crea il modello 3D e l'ologramma", color = Orange)
+                    }
+                    Text("Per ora ha solo i disegni: puoi già vederli in ologramma aprendoli (icona del cubo).",
+                        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
                 SectionTitle("Disegni")
                 if (p.drawings.isEmpty()) {
@@ -439,5 +506,52 @@ private fun NoteDialog(n: ProjectNote, onClose: () -> Unit, onDelete: () -> Unit
         title = { Text("Eliminare «${n.title}»?") },
         confirmButton = { TextButton(onClick = { askDelete = false; onDelete() }) { Text("Elimina", color = Danger) } },
         dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Annulla") } },
+    )
+}
+
+/** Un circuito stampato: misure, componenti, avvisi da verificare; il progetto KiCad si condivide come zip. */
+@Composable
+private fun PcbCard(vm: MainViewModel, p: com.alfred.app.net.Project, b: com.alfred.app.net.ProjectPcb,
+                    settings: com.alfred.app.data.AppSettings?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f),
+        shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(b.title.ifEmpty { b.name }, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+            Text("KiCad · v${b.version}" + (b.size?.takeIf { it.size == 2 }?.let { s ->
+                " · ${"%.0f".format(s[0])} × ${"%.0f".format(s[1])} mm" } ?: "") +
+                " · ${b.parts} componenti · ${b.nets} reti",
+                style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            b.warnings.take(3).forEach {
+                Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = Orange, maxLines = 3)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(enabled = settings != null && !busy, onClick = {
+                    val s = settings ?: return@TextButton
+                    scope.launch {
+                        busy = true
+                        com.alfred.app.ui.components.ModelFiles.downloadPcb(context, s, b)?.let {
+                            com.alfred.app.ui.components.shareFile(context, it, "${b.name}-kicad.zip",
+                                "application/zip", "${p.title} — circuito stampato (KiCad)")
+                        }
+                        busy = false
+                    }
+                }) { Text(if (busy) "Preparo…" else "Condividi il progetto KiCad", color = Orange) }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { confirm = true }) {
+                    Icon(Icons.Outlined.DeleteOutline, "Elimina il circuito stampato", tint = TextSecondary)
+                }
+            }
+        }
+    }
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Eliminare il circuito stampato?") },
+        text = { Text("Il progetto KiCad «${b.name}» sparisce dal server.") },
+        confirmButton = { TextButton(onClick = { confirm = false; vm.projectDeletePcb(p, b) }) { Text("Elimina") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Annulla") } },
     )
 }

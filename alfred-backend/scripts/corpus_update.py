@@ -5,6 +5,7 @@
     python scripts/corpus_update.py --loop                # servizio: una volta a settimana (docker compose)
     python scripts/corpus_update.py --status              # stato senza scaricare niente
     python scripts/corpus_update.py --no-index            # solo corpus, senza Qdrant
+    python scripts/corpus_update.py --index-only          # niente download: mette in biblioteca ciò che manca
 
 Variabili: CORPUS_DIR, QDRANT_URL, EMBED_DENSE_MODEL, CORPUS_CONTACT (email nello User-Agent), RETRAIN_MIN_TOKENS,
 RETRAIN_MIN_DAYS, CORPUS_EVERY_DAYS, ARXIV_SINCE.
@@ -62,6 +63,8 @@ async def once(args) -> None:
     if args.arxiv_since:
         ALL_SOURCES["arxiv"].since = args.arxiv_since
     srcs = [ALL_SOURCES[s] for s in args.sources.split(",")] if args.sources else None
+    if args.index_only:
+        srcs = []      # niente download: solo i documenti già nel corpus che mancano dalla biblioteca
     limits = {k: int(v) for k, v in (x.split("=", 1) for x in args.limit)}
     for n in names:
         status = await run_update(store, domains.get(n), library, sources=srcs, limits=limits,
@@ -82,6 +85,7 @@ def main() -> None:
     ap.add_argument("--loop", action="store_true", help="ripete ogni CORPUS_EVERY_DAYS giorni (predefinito 7)")
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--no-index", action="store_true")
+    ap.add_argument("--index-only", action="store_true", help="non scarica: completa solo la biblioteca")
     ap.add_argument("--limit", action="append", default=[], help="es. --limit arxiv=3000 (documenti per fonte)")
     ap.add_argument("--arxiv-since", help="primo giro di arXiv da questa data (AAAA-MM-GG)")
     args = ap.parse_args()

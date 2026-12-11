@@ -51,7 +51,74 @@ MECCANICA = DomainSources(
                        "heat", "thermodynamic", "kinetic theory", "statics"),
 )
 
-DOMAINS: dict[str, DomainSources] = {d.name: d for d in (MECCANICA,)}
+ELETTRICA = DomainSources(
+    name="elettrica",
+    label="Ingegneria elettrica ed elettronica",
+    wiki={
+        "it": ("Elettrotecnica", "Elettronica", "Circuiti elettrici", "Componenti elettronici", "Impianti elettrici",
+               "Macchine elettriche", "Elettronica di potenza", "Microcontrollori", "Sensori", "Batterie",
+               "Teoria dei segnali", "Telecomunicazioni"),
+        "en": ("Electrical engineering", "Electronic engineering", "Electrical circuits", "Electronic components",
+               "Power electronics", "Electric motors", "Microcontrollers", "Sensors", "Rechargeable batteries",
+               "Analog circuits", "Digital electronics", "Electrical wiring", "Signal processing"),
+    },
+    arxiv_sets=("eess", "physics", "cs"),
+    arxiv_categories=("eess.SY", "eess.SP", "eess.AS", "physics.app-ph", "cs.AR", "cs.ET"),
+    arxiv_keywords=("circuit", "converter", "inverter", "amplifier", "filter", "power electronics", "battery",
+                    "motor", "pcb", "antenna", "sensor", "microcontroller", "embedded", "low-power", "adc", "dac",
+                    "pll", "mosfet", "gan", "sic", "transformer", "grid", "photovoltaic", "emc", "wireless",
+                    "energy harvesting", "bluetooth", "rf"),
+    openstax=("openstax/osbooks-university-physics-bundle",),
+    openstax_keywords=("electric", "charge", "current", "resistance", "circuit", "capacitance", "capacitor",
+                       "inductance", "magnetic", "electromagnetic", "alternating", "induction", "dielectric",
+                       "potential"),
+)
+
+INFORMATICA = DomainSources(
+    name="informatica",
+    label="Ingegneria informatica",
+    wiki={
+        "it": ("Algoritmi", "Strutture dati", "Ingegneria del software", "Linguaggi di programmazione",
+               "Basi di dati", "Sistemi operativi", "Reti di calcolatori", "Sicurezza informatica",
+               "Calcolo parallelo", "Teoria della complessità computazionale", "Apprendimento automatico"),
+        "en": ("Algorithms", "Data structures", "Software engineering", "Software design patterns",
+               "Programming languages", "Databases", "Operating systems", "Computer networking",
+               "Distributed computing", "Computational complexity theory", "Machine learning", "Compilers",
+               "Concurrency (computer science)"),
+    },
+    arxiv_sets=("cs",),
+    arxiv_categories=("cs.DS", "cs.SE", "cs.DC", "cs.PL", "cs.DB", "cs.OS", "cs.NI", "cs.CR", "cs.LG", "cs.PF"),
+    arxiv_keywords=("algorithm", "data structure", "complexity", "software", "testing", "refactoring", "compiler",
+                    "concurrency", "distributed", "database", "query", "index", "cache", "performance",
+                    "scheduling", "consensus", "verification", "type system", "microservice", "api",
+                    "benchmark", "llm", "code generation", "security", "vulnerability"),
+    openstax=("openstax/osbooks-introduction-python-programming", "openstax/osbooks-data-science"),
+)
+
+BIOCHIMICA = DomainSources(
+    name="biochimica",
+    label="Ingegneria biochimica e biotecnologie",
+    wiki={
+        "it": ("Biochimica", "Enzimologia", "Biologia molecolare", "Biotecnologie", "Metabolismo", "Proteine",
+               "Acidi nucleici", "Ingegneria genetica", "Bioreattori", "Microbiologia", "Chimica organica",
+               "Tecniche di laboratorio"),
+        "en": ("Biochemistry", "Enzymes", "Molecular biology", "Biotechnology", "Metabolism", "Proteins",
+               "Nucleic acids", "Genetic engineering", "Bioreactors", "Biochemical engineering",
+               "Laboratory techniques", "Chromatography", "Polymerase chain reaction"),
+    },
+    arxiv_sets=("q-bio", "physics"),
+    arxiv_categories=("q-bio.BM", "q-bio.MN", "q-bio.QM", "q-bio.SC", "physics.bio-ph", "physics.chem-ph"),
+    arxiv_keywords=("enzyme", "protein", "kinetic", "metabolic", "bioreactor", "fermentation", "dna", "rna",
+                    "folding", "binding", "ligand", "pathway", "biosensor", "assay", "expression", "crispr",
+                    "sequence", "molecular dynamics", "biocatal", "purification"),
+    openstax=("openstax/osbooks-biology-bundle", "openstax/osbooks-chemistry-bundle",
+              "openstax/osbooks-microbiology"),
+    openstax_keywords=("enzyme", "protein", "metabol", "dna", "rna", "gene", "cell", "membrane", "acid", "base",
+                       "buffer", "solution", "kinetic", "equilibrium", "thermodynamic", "bond", "molecule",
+                       "biotechnology", "respiration", "photosynthesis"),
+)
+
+DOMAINS: dict[str, DomainSources] = {d.name: d for d in (MECCANICA, ELETTRICA, INFORMATICA, BIOCHIMICA)}
 
 
 def get(name: str) -> DomainSources:
