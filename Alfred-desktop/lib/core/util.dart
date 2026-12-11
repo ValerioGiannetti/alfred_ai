@@ -69,6 +69,12 @@ extension JsonX on Json {
     return v.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
   }
 
+  List<num> nums(String k) {
+    final v = this[k];
+    if (v is! List) return <num>[];
+    return v.whereType<num>().toList();
+  }
+
   List<String> strs(String k) {
     final v = this[k];
     if (v is! List) return <String>[];

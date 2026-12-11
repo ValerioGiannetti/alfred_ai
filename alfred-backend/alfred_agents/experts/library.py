@@ -44,12 +44,12 @@ class ExpertLibrary:
         await self.client.delete(self.collection, points_selector=models.FilterSelector(filter=models.Filter(
             must=[models.FieldCondition(key="doc_id", match=models.MatchValue(value=doc_id))])))
 
-    async def index_pending(self, store: CorpusStore, domain: str, max_docs: int = 2000) -> int:
+    async def index_pending(self, store: CorpusStore, domain: str, max_docs: int | None = None) -> int:
         """Indicizza i documenti nuovi o cambiati. Ritorna quanti pezzi ha scritto."""
         from qdrant_client import models
         written = 0
         done_docs = 0
-        while done_docs < max_docs:
+        while max_docs is None or done_docs < max_docs:
             rows = store.pending_index(domain, limit=50)
             if not rows:
                 break
@@ -74,6 +74,8 @@ class ExpertLibrary:
                 written += len(part)
             store.mark_indexed(ids)
             done_docs += len(rows)
+            if done_docs % 500 < len(rows):
+                log.info("Biblioteca %s: %d documenti indicizzati in questo giro", domain, done_docs)
         return written
 
     async def search(self, domain: str, query: str, k: int = 5) -> list[dict]:

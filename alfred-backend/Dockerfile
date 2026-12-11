@@ -16,6 +16,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# librerie di sistema del motore CAD 3D (OpenCascade, via build123d) e un font per testi incisi e tavole
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgl1 libx11-6 libexpat1 libstdc++6 libgomp1 fontconfig fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+# sagoma della persona per la scansione 3D del corpo (U²-Net human seg, 176 MB, licenza Apache-2.0)
+ADD https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx /opt/models/u2net_human_seg.onnx
+
 # prima le dipendenze (strato in cache finché requirements.txt non cambia)
 COPY requirements.txt .
 RUN pip install -r requirements.txt

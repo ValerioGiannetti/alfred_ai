@@ -76,6 +76,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.runtime.mutableStateOf
@@ -189,7 +190,8 @@ fun PlanScreen(vm: MainViewModel, domain: String, padding: PaddingValues) {
     }
     var capture by remember { mutableStateOf<ScanCapture?>(null) }
     var writing by remember { mutableStateOf(false) }
-    var showBmi by remember { mutableStateOf(false) }                        // dialog "Scrivi pasto"
+    var showBmi by remember { mutableStateOf(false) }
+    var showBodyScan by remember { mutableStateOf(false) }                        // dialog "Scrivi pasto"
     var manual by remember { mutableStateOf<Pair<String, LocalDate>?>(null) } // descrizione + giorno in analisi
     var coachFor by remember { mutableStateOf<Pair<Int, PlanItem>?>(null) } // indice -1 = sessione libera
     var pickExercise by remember { mutableStateOf(false) }
@@ -222,7 +224,8 @@ fun PlanScreen(vm: MainViewModel, domain: String, padding: PaddingValues) {
                 PlanHeader(plan, isNutrition, loading, vm.reminderCount(domain),
                     onRegenerate = { vm.requestPlan(domain, regenerate = true) },
                     onDelete = { vm.deletePlan(domain) },
-                    onBmi = if (isNutrition) ({ showBmi = true }) else null)
+                    onBmi = if (isNutrition) ({ showBmi = true }) else null,
+                    onBodyScan = { showBodyScan = true })
             }
 
             if (active != null && !isPreview) {
@@ -461,7 +464,9 @@ fun PlanScreen(vm: MainViewModel, domain: String, padding: PaddingValues) {
             confirmButton = { TextButton(onClick = { workoutResult = null }) { Text("OK", color = Orange) } },
         )
     }
-    if (showBmi) com.alfred.app.ui.food.BmiSheet(vm, onDismiss = { showBmi = false })
+    if (showBmi) com.alfred.app.ui.food.BmiSheet(vm, onDismiss = { showBmi = false },
+        onBodyScan = { showBmi = false; showBodyScan = true })
+    if (showBodyScan) com.alfred.app.ui.body.BodyScanScreen(vm, onDismiss = { showBodyScan = false })
     if (writing) ManualMealDialog(
         todayMeals = todayMeals,
         onDismiss = { writing = false },
@@ -508,6 +513,7 @@ private fun PlanHeader(
     plan: WeekPlan?, isNutrition: Boolean, loading: Boolean, reminders: Int, onRegenerate: () -> Unit,
     onDelete: () -> Unit,
     onBmi: (() -> Unit)? = null,
+    onBodyScan: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -544,6 +550,9 @@ private fun PlanHeader(
                     "Elaborato dagli agent il " + SimpleDateFormat("d MMM 'alle' HH:mm", Locale.ITALY).format(Date(it))
                 } ?: "Elaborato dagli agent AI"
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 2)
+            }
+            if (onBodyScan != null) IconButton(onClick = onBodyScan) {
+                Icon(Icons.Outlined.AccessibilityNew, contentDescription = "Il mio corpo in 3D", tint = OrangeDark)
             }
             if (onBmi != null) IconButton(onClick = onBmi) {
                 Icon(Icons.Outlined.MonitorWeight, contentDescription = "Peso e BMI", tint = OrangeDark)

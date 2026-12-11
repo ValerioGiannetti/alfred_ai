@@ -72,6 +72,10 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         repo.updateProject(com.alfred.app.net.ProjectUpdate("note_delete", p.id, itemId = n.id))
     fun projectDeleteDrawing(p: com.alfred.app.net.Project, d: com.alfred.app.net.ProjectDrawing) =
         repo.updateProject(com.alfred.app.net.ProjectUpdate("drawing_delete", p.id, itemId = d.id))
+    fun projectDeleteModel(p: com.alfred.app.net.Project, m: com.alfred.app.net.ProjectModel) =
+        repo.updateProject(com.alfred.app.net.ProjectUpdate("cad_delete", p.id, itemId = m.id))
+    fun projectDeletePcb(p: com.alfred.app.net.Project, b: com.alfred.app.net.ProjectPcb) =
+        repo.updateProject(com.alfred.app.net.ProjectUpdate("pcb_delete", p.id, itemId = b.id))
     fun deletePlan(domain: String) = repo.deletePlan(domain)
     val reports = repo.reports
     fun requestReports() = repo.requestReports()
@@ -88,6 +92,26 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     val body = repo.body
     fun requestBody() = repo.requestBody()
     fun updateBody(u: com.alfred.app.net.BodyUpdate) = repo.updateBody(u)
+    val usage = repo.usage
+    fun requestUsage(days: Int, onlyMe: Boolean = false) = repo.requestUsage(days, onlyMe)
+    val autonomy = repo.autonomy
+    val autoDone = repo.autoDone
+    val autonomyNote = repo.autonomyNote
+    fun requestAutonomy() = repo.requestAutonomy()
+    fun autonomyUndo(logId: Long) = repo.autonomyUndo(logId)
+    fun dismissAutoDone(logId: Long) = repo.dismissAutoDone(logId)
+    fun autonomyRule(id: Long, enabled: Boolean? = null, delete: Boolean = false) = repo.autonomyRule(id, enabled, delete)
+    fun triggerUpdate(id: Long, enabled: Boolean? = null, delete: Boolean = false) = repo.triggerUpdate(id, enabled, delete)
+    fun lessonUpdate(id: Long, action: String) = repo.lessonUpdate(id, action)
+    fun clearAutonomyNote() = repo.clearAutonomyNote()
+    val cadBuild = repo.cadBuild
+    fun dismissCadBuild() = repo.dismissCadBuild()
+    val bodyScan = repo.bodyScan
+    val bodyScans = repo.bodyScans
+    fun runBodyScan(r: com.alfred.app.net.BodyScanRun) = repo.runBodyScan(r)
+    fun resetBodyScan() = repo.resetBodyScan()
+    fun requestBodyScans() = repo.requestBodyScans()
+    fun deleteBodyScan(id: Long?) = repo.deleteBodyScan(id)
     val documents = repo.documents
     fun requestDocuments() = repo.requestDocuments()
     fun saveDocument(d: com.alfred.app.net.PersonalDocument) =
@@ -107,6 +131,22 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         repo.updateStudy(com.alfred.app.net.StudyUpdate("topic_delete", pathId = path.id, idx = idx))
     fun studyDeleteCard(cardId: Long) =
         repo.updateStudy(com.alfred.app.net.StudyUpdate("card_delete", cardId = cardId))
+    fun studyDeleteExercise(id: Long) =
+        repo.updateStudy(com.alfred.app.net.StudyUpdate("exercise_delete", exerciseId = id))
+    // modalità ripasso
+    val studySession = repo.studySession
+    val studyReport = repo.studyReport
+    val studyPdfs = repo.studyPdfs
+    fun studyStart(pathId: Long?, mode: String, topics: List<Int>? = null) =
+        repo.updateStudy(com.alfred.app.net.StudyUpdate("session_start", pathId = pathId, mode = mode,
+            topics = topics?.takeIf { it.isNotEmpty() }))
+    fun studyAnswer(sessionId: Long, item: com.alfred.app.net.StudyItem, correct: Boolean) =
+        repo.updateStudy(com.alfred.app.net.StudyUpdate("answer", sessionId = sessionId, item = item.type,
+            itemId = item.id, correct = correct))
+    fun studyFinish(sessionId: Long) =
+        repo.updateStudy(com.alfred.app.net.StudyUpdate("session_finish", sessionId = sessionId))
+    fun closeStudySession() = repo.closeStudySession()
+    fun dismissStudyPdf(p: com.alfred.app.net.StudyPdf) = repo.dismissStudyPdf(p)
     val pushStatus = com.alfred.app.push.PushManager.status
     fun retryPush() = repo.retryPush()
     val pantry = repo.pantry
@@ -222,6 +262,8 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun disconnectGoogle() = repo.disconnectGoogle()
     fun refreshGoogleStatus() = repo.refreshGoogleStatus()
     fun setGreeting(on: Boolean) = viewModelScope.launch { c.settings.setGreeting(on) }
+    fun setAddressAs(value: String) = viewModelScope.launch { c.settings.setAddressAs(value) }
+    fun setFollowUp(on: Boolean) = viewModelScope.launch { c.settings.setFollowUp(on) }
     fun setTtsVoice(voice: String?, rate: Float, pitch: Float) = viewModelScope.launch { c.settings.setTtsVoice(voice, rate, pitch) }
     fun setBodyWeight(kg: Float?) = viewModelScope.launch { c.settings.setBodyWeight(kg) }
     fun canScheduleExactAlarms() = c.reminders.canScheduleExact()

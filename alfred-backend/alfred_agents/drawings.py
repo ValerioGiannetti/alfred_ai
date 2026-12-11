@@ -976,6 +976,11 @@ def _product_view(svg: Svg, shapes: list[dict], colors: dict, box: tuple, ox: fl
 
 
 def render_product(spec: dict) -> tuple[str, list[str]]:
+    if str(spec.get("template") or "").lower() in ("bracciale", "band", "fascia"):
+        from .wearable import expand_band
+        spec, problems = expand_band(spec)
+        if problems:
+            return "", problems
     problems: list[str] = []
     views_in = spec.get("views")
     if not isinstance(views_in, list) or not views_in:

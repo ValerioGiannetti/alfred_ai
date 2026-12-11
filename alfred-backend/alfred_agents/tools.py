@@ -32,7 +32,12 @@ class Turn:
     pantry_changed: bool = False
     trips_changed: bool = False
     study_changed: bool = False
+    study_pdf: dict | None = None      # PDF dello Studio pronto: card in chat (study.study_pdf)
     projects_changed: bool = False
+    pending_actions: list[str] = field(default_factory=list)   # azioni proposte che aspettano la conferma
+    refused_actions: list[str] = field(default_factory=list)   # azioni rifiutate (es. eliminare senza richiesta)
+    auto_actions: list[dict] = field(default_factory=list)     # azioni fatte da sole grazie a un'autorizzazione
+    from_trigger: bool = False                                 # turno nato da una regola «quando… allora…»
     recipe_cards: list[dict] = field(default_factory=list)   # ricette da mostrare come card (ricettario)
     cards: list[dict] = field(default_factory=list)
     card_city: str | None = None
@@ -349,6 +354,7 @@ def _delete_tool(domain: str, label: str):
         if _plan_deleter is None or at._actions is None:
             return "Eliminazione non disponibile."
         if not wants_plan_deleted(_turn().user_text):
+            _turn().refused_actions.append("eliminazione")
             return ("NON eliminato: l'utente non ha chiesto di eliminare il programma. Se vuole aggiungere, "
                     "togliere o cambiare qualcosa, MODIFICA il programma: descrivi la modifica (giorno e voce) "
                     "e restituisci plan_action 'update' con le voci cambiate.")
@@ -359,7 +365,7 @@ def _delete_tool(domain: str, label: str):
             return {"status": "done" if ok else "failed",
                     "message": f"Programma {label} eliminato" if ok else "Nessun programma da eliminare"}
 
-        return at._propose("plan.delete", f"Elimina il programma {label}",
+        return await at._propose("plan.delete", f"Elimina il programma {label}",
                            f"Programma {label}, promemoria compresi. Lo storico dei progressi resta.", execute,
                            ["Spariscono il programma attivo e quello eventualmente in attesa di conferma",
                             "Puoi chiederne uno nuovo quando vuoi"], agent="Alfred")
@@ -397,20 +403,32 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     pj.configure(projects)
     dv.configure(devops)
     from .experts import tools as ex
+    from .body.tools import body_scans
+    from .usage import ai_costs
+    from .autonomy import AUTONOMY_TOOLS
+    from .triggers import TRIGGER_TOOLS
+    from .review import REVIEW_TOOLS
+    auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
+    from .cad.tools import CAD_TOOLS
+    from .discovery.runner import DISCOVERY_TOOLS
+    from .experts.tools_biochimica import BIO_TOOLS
+    from .experts.tools_elettrica import ELEC_TOOLS
+    from .experts.tools_informatica import INFO_TOOLS
     ex.configure(library=expert_library, corpus_dir=corpus_dir)
     tools: dict[str, list[BaseTool]] = {
         # Alfred risponde alle domande di cultura generale e attualità: con le fonti, mai a memoria
-        registry.orchestrator_name: [*KNOWLEDGE_TOOLS, news_today, deep_research, site_crawl],
-        "nutritionist": [calculate_daily_macros, calculate_bmi, meal_add, ht.recipe_card, ht.saved_recipes,
+        registry.orchestrator_name: [*KNOWLEDGE_TOOLS, news_today, deep_research, site_crawl, ai_costs,
+                                     *auto_tools, *REVIEW_TOOLS],
+        "nutritionist": [calculate_daily_macros, calculate_bmi, body_scans, meal_add, ht.recipe_card, ht.saved_recipes,
                          ht.recipe_show, _delete_tool("nutrition", "alimentare"), web_search]
                         + ([search_recipes] if _recipes else []),
-        "personal_trainer": [calculate_bmi, _delete_tool("training", "di allenamento"), web_search],
+        "personal_trainer": [calculate_bmi, body_scans, _delete_tool("training", "di allenamento"), web_search],
         "concierge": [search_concierge, propose_booking],
-        "agenda": at.AGENDA_TOOLS,
-        "comunicazioni": at.MAIL_TOOLS,
+        "agenda": at.AGENDA_TOOLS + auto_tools,
+        "comunicazioni": at.MAIL_TOOLS + auto_tools,
         "briefing": at.BRIEFING_TOOLS + [news_today],
         "spesa": ht.SHOPPING_TOOLS,
-        "casa": ht.HOME_TOOLS,
+        "casa": ht.HOME_TOOLS + [t for t in auto_tools if t.name.startswith("trigger_")],
         "cuoco": ht.CHEF_TOOLS + [ht.pantry_update, ht.shopping_add, meal_add]
                  + ([search_recipes] if _recipes is not None else []),
         "finanze": fin.FINANCE_TOOLS,
@@ -421,11 +439,18 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         # Pratiche: fonti ufficiali, scadenze (quelle di Casa), lettere inviate per email solo con conferma
         "pratiche": pw.PAPERWORK_TOOLS + [ht.home_tasks, ht.home_task_add, at.search_email, at.read_email,
                                           at.read_attachment, at.propose_email],
-        "devops": dv.DEVOPS_TOOLS,
+        "devops": dv.DEVOPS_TOOLS + auto_tools + REVIEW_TOOLS,
         # Officina: progetti da costruire, con datasheet e documentazione come fonti
-        "officina": pj.PROJECT_TOOLS + [*KNOWLEDGE_TOOLS, deep_research, site_crawl],
+        # + laboratorio 3D (CAD build123d), missioni di scoperta e il calcolatore; le verifiche di resistenza vere
+        # le fa l'ingegnere meccanico (il router li chiama insieme)
+        "officina": pj.PROJECT_TOOLS + CAD_TOOLS + DISCOVERY_TOOLS + [ex.calc, *KNOWLEDGE_TOOLS, deep_research,
+                                                    site_crawl],
         # ingegnere meccanico: i numeri dagli strumenti, le conoscenze dalla biblioteca con le fonti
         "meccanica": ex.MECH_TOOLS + [web_search, deep_research, site_crawl],
+        # ingegneri elettrico, informatico e biochimico: stesso metodo (strumenti per i numeri, fonti per i fatti)
+        "elettrica": ELEC_TOOLS + [web_search, deep_research, site_crawl],
+        "informatica": INFO_TOOLS + [web_search, deep_research, site_crawl],
+        "biochimica": BIO_TOOLS + [web_search, deep_research, site_crawl],
     }
     for name, skill in registry.experts.items():
         ref = make_reference_tool(skill)

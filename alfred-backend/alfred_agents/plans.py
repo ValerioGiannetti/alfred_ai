@@ -83,6 +83,16 @@ class ItemOp(BaseModel):
     item: PlanItemOut | None = Field(default=None, description="add/replace: la voce nuova, completa")
 
 
+class DayMove(BaseModel):
+    """Spostare la sessione di un giorno sulla SCHEDA (non in calendario)."""
+    from_day: Day = Field(description="Giorno in cui la sessione è ora")
+    to_day: Day = Field(description="Giorno in cui spostarla (uguale a from_day se cambia solo l'orario)")
+    time: str | None = Field(default=None, description="Nuovo orario d'inizio 'HH:mm'; null = resta quello di prima")
+    only_this_week: bool = Field(default=False, description="true se l'utente sposta solo questa volta ('oggi non "
+                                 "posso', 'questa settimana'): dopo il giorno della sessione la scheda torna com'era. "
+                                 "false se cambia per sempre ('d'ora in poi', 'da adesso il martedì')")
+
+
 class ExpertOut(BaseModel):
     """Risposta strutturata di nutrizionista e personal trainer."""
     message: str = Field(description="Messaggio breve per la chat (2-6 frasi), in italiano, senza ripetere tutto il piano")
@@ -95,6 +105,9 @@ class ExpertOut(BaseModel):
         "Preferisci queste a replace_days: le altre voci del giorno restano come sono"))
     replace_days: list[DayOut] = Field(default_factory=list, description=(
         "Solo con plan_action='update' e solo se cambi un giorno INTERO: i giorni rifatti, ciascuno COMPLETO"))
+    move_days: list[DayMove] = Field(default_factory=list, description=(
+        "Solo con plan_action='update': SPOSTARE una sessione a un altro giorno o a un altro orario. Le sessioni "
+        "dei due giorni si scambiano (se il giorno di arrivo era riposo, il giorno di partenza diventa riposo)"))
     new_title: str | None = Field(default=None, description="Solo se cambia il titolo del programma")
     notes_to_add: list[str] = Field(default_factory=list, description="Note da aggiungere al programma")
 
@@ -162,6 +175,8 @@ def apply_update(base: PlanOut, out: ExpertOut) -> PlanOut:
             if getattr(out.plan, f) is not None:
                 setattr(updated, f, getattr(out.plan, f))
     by_day = {d.day: d for d in updated.days}
+    for mv in out.move_days:
+        move_day(by_day, mv.from_day, mv.to_day, mv.time)
     for d in out.replace_days:
         key = norm_day(d.day)
         if key:
@@ -193,6 +208,48 @@ def apply_update(base: PlanOut, out: ExpertOut) -> PlanOut:
         if note and note not in (updated.notes or ""):
             updated.notes = f"{updated.notes}\n{note}".strip() if updated.notes else note
     return updated
+
+
+def session_time(day: DayOut | None) -> str | None:
+    """Orario d'inizio della sessione (il primo orario del giorno)."""
+    return next((t for t in (norm_time(it.time) for it in (day.items if day else [])) if t), None)
+
+
+def is_rest(day: DayOut | None) -> bool:
+    return day is None or not day.items or bool(day.title and day.title.lower().startswith("riposo"))
+
+
+def _with_time(day: DayOut, t: str | None) -> DayOut:
+    """Stessa sessione con un altro orario d'inizio (resta sul primo esercizio, come vuole l'app)."""
+    if not t or not day.items:
+        return day
+    items = [it.model_copy(update={"time": None}) for it in day.items]
+    items[0] = items[0].model_copy(update={"time": t})
+    return day.model_copy(update={"items": items})
+
+
+def move_day(by_day: dict, from_day: str, to_day: str, time: str | None = None) -> bool:
+    """Sposta la sessione di `from_day` a `to_day` scambiando i due giorni (la sessione si porta dietro il suo
+    orario, salvo `time`). Stesso giorno + `time` = cambia solo l'orario. Ritorna False se non c'è nulla da spostare."""
+    a, b = norm_day(from_day), norm_day(to_day)
+    t = norm_time(time) if time else None
+    if not a or not b or is_rest(by_day.get(a)):
+        return False
+    src = by_day[a]
+    if a == b:
+        if not t:
+            return False
+        by_day[a] = _with_time(src, t)
+        return True
+    dst = by_day.get(b) or DayOut(day=b, title="Riposo", items=[])
+    by_day[b] = _with_time(src.model_copy(update={"day": b}), t)
+    by_day[a] = dst.model_copy(update={"day": a})
+    return True
+
+
+def next_date(day_key: str, today: date) -> date:
+    """La prossima data (oggi compreso) di quel giorno della settimana."""
+    return today + timedelta(days=(DAYS.index(day_key) - today.weekday()) % 7)
 
 
 def _find_item(items: list[PlanItemOut], target: str) -> int | None:

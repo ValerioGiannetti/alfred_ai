@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import logging
 import os
+import asyncio
+import re
+import time
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -17,7 +21,7 @@ load_dotenv()
 import html  # noqa: E402
 
 import uvicorn  # noqa: E402
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect  # noqa: E402
+from fastapi import FastAPI, Header, HTTPException, Response, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.responses import HTMLResponse  # noqa: E402
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver  # noqa: E402
 
@@ -161,6 +165,10 @@ async def build_services():
             log.warning("ALFRED_SECRET_KEY non impostata: dei documenti si salvano solo tipo e scadenza, non numero e note")
         devops = DevOps()
         stack.push_async_callback(devops.aclose)
+        # controllo delle chiavi: età, chiavi esposte, chiavi nei log (mai mostrate: solo impronte)
+        from alfred_agents.secrets_audit import SecretsAudit
+        devops.secrets = SecretsAudit(store.db)
+        await devops.secrets.setup()
         from alfred_agents.mail_habits import MailHabits
         habits = MailHabits(store.db, google)
         await habits.setup()
@@ -200,7 +208,8 @@ async def build_services():
         if settings.router_local != "off" and brain.local_router.model is None:
             log.info("Router locale: nessun modello in %s (si crea con scripts/train_router.py); "
                      "intanto registro le decisioni", settings.router_model_path)
-        graph = build_graph(brain, registry, settings.history_kept, checkpointer=saver)
+        graph = build_graph(brain, registry, settings.history_kept, checkpointer=saver,
+                            expert_timeout=settings.expert_timeout)
         log.info("Alfred pronto · %s · %s", describe("esperti", settings.model), describe("router", settings.fast_model))
         log.info("Ragionamento: esperti format=%s effort=%s · router effort=%s",
                  settings.reasoning_format, settings.reasoning_effort, settings.fast_reasoning_effort)
@@ -217,6 +226,32 @@ async def build_services():
         research_mod.configure(research_mod.ResearchRunner(
             svc.researches, research_mod.DeepResearcher(brain.worker), svc.deliver_research,
             notify_progress=svc.research_progress, max_per_day=settings.research_max_per_day))
+        # contatore dei consumi AI (token, secondi di GPU, costo stimato)
+        from alfred_agents import usage as usage_mod
+        await usage_mod.METER.setup(store.db)
+        usage_mod.set_labels({n: s.label for n, s in registry.skills.items()})
+        # costruzione dei modelli 3D in diretta (ologramma "in costruzione" nell'app)
+        from alfred_agents.cad import tools as cad_tools
+        cad_tools.configure_progress(svc.cad_progress)
+        # scansione del corpo (Personal Trainer): misure, foto, avatar 3D; file su /files/body/
+        from alfred_agents.body.store import BodyStore
+        from alfred_agents.body import tools as body_tools
+        svc.bodyscans = BodyStore(store.db)
+        await svc.bodyscans.setup()
+        body_tools.configure(svc.bodyscans)
+        if food is not None:
+            from alfred_agents.body.scan import make_body_vision
+            svc.body_vision = make_body_vision(food.cfg)
+        # laboratorio di scoperta: missioni evolutive in background (una per utente alla volta)
+        from alfred_agents.discovery import engine as disc_engine
+        from alfred_agents.discovery import runner as disc_runner
+        disc_store = disc_engine.DiscoveryStore(store.db)
+        await disc_store.setup()
+        await disc_store.mark_interrupted()
+        disc_runner.configure(disc_runner.DiscoveryRunner(
+            disc_store, disc_runner.make_llm(settings, brain.local_llm if settings.local_llm_url else None),
+            settings.projects_dir, svc.deliver_discovery, projects=projects,
+            parallel=int(os.getenv("DISCOVERY_PARALLEL", "2"))))
         # allarmi del server agli amministratori (DEVOPS_ADMINS), una volta per problema
         async def _alarm(uid, title, body):
             pushed = await svc.push(uid, title, body)
@@ -225,6 +260,59 @@ async def build_services():
         devops.notify = _alarm
         devops.start()
         stack.push_async_callback(devops.stop)
+        # autonomia: autorizzazioni permanenti + registro con annulla (autonomy.py)
+        from alfred_agents import autonomy as autonomy_mod
+        svc.autonomy = autonomy_mod.Autonomy(store.db)
+        await svc.autonomy.setup()
+        autonomy_mod.configure(svc.autonomy)
+
+        async def _undo_event(uid, data):   # annulla "evento creato": lo toglie dal calendario
+            await google.calendar.delete(uid, data["eventId"])
+            return f"Tolto dal calendario: {data.get('title', 'evento')}"
+        autonomy_mod.register_undo("calendar.event", _undo_event)
+        # regole «quando… allora…» (triggers.py): email nuove, orari, dispensa, problemi del server
+        from alfred_agents import triggers as triggers_mod
+        svc.triggers = triggers_mod.Triggers(store.db, household, lambda uid: store.timezone(uid, settings.timezone))
+        await svc.triggers.setup()
+        svc.triggers.run_ask = svc.run_trigger
+        svc.triggers.notify = svc.notify_user
+        triggers_mod.configure(svc.triggers)
+        habits.on_new = lambda uid, data: svc.triggers.emit(uid, "email.received", data)
+        devops.on_problem = lambda uid, prob: svc.triggers.emit(uid, "server.problem", {
+            "problem": prob, "day": time.strftime("%Y-%m-%d")})
+        svc.triggers.start()
+        stack.push_async_callback(svc.triggers.stop)
+        # revisione notturna degli errori (review.py): esempi al router, lezioni da approvare, collaudo
+        if os.getenv("REVIEW", "on").lower() != "off" and getattr(traces, "enabled", False):
+            from alfred_agents import review as review_mod
+            from alfred_agents.brain import StructuredFormatter, _Robust
+            from alfred_agents.usage import meter
+            from langchain_groq import ChatGroq
+            rv_llm = ChatGroq(model=settings.model, temperature=0, max_tokens=4096, max_retries=2,
+                              **meter("revisione"))
+            rv_an = _Robust(rv_llm.with_structured_output(review_mod.Diagnoses), StructuredFormatter(settings),
+                            review_mod.Diagnoses)
+
+            async def _analyze(prompt):
+                from langchain_core.messages import HumanMessage
+                return await rv_an.ainvoke([HumanMessage(content=prompt)])
+
+            async def _route(text):
+                from langchain_core.messages import HumanMessage
+                r = await brain.route([HumanMessage(content=text)], "")
+                return [a.expert for a in r.assignments]
+            svc.review = review_mod.Review(
+                store.db, Path(settings.db_path).parent, traces=traces, analyze=_analyze, route=_route,
+                experts={n: sk.label for n, sk in registry.skills.items()},
+                hour=int(os.getenv("REVIEW_HOUR", "3")), tz=settings.timezone)
+            await svc.review.setup()
+            svc.review.admins = sorted({a.strip().replace("/", "_", 1) for a in os.getenv("REVIEW_ADMINS", "").split(",")
+                                        if a.strip()} or devops.admins)
+            svc.review.deliver = svc.review_deliver
+            svc.review.propose = svc.review_propose
+            review_mod.configure(svc.review)
+            svc.review.start()
+            stack.push_async_callback(svc.review.stop)
         doc_reminders = DocumentReminders(documents, svc.document_reminder, svc.family_users,
                                           lambda uid: store.timezone(uid, settings.timezone))
         doc_reminders.start()
@@ -239,6 +327,19 @@ async def build_services():
         scheduler = BriefingScheduler(svc)
         scheduler.start()
         stack.push_async_callback(scheduler.stop)
+
+        async def _plan_moves_loop():   # allenamenti spostati "solo per questa settimana": la scheda torna com'era
+            while True:
+                try:
+                    await svc.revert_all_temp_moves()
+                except Exception:  # noqa: BLE001
+                    log.exception("Controllo degli spostamenti della scheda non riuscito")
+                await asyncio.sleep(1800)
+        moves_task = asyncio.create_task(_plan_moves_loop())
+
+        async def _stop_moves():
+            moves_task.cancel()
+        stack.push_async_callback(_stop_moves)
         if settings.proactive:
             svc.proactive = ProactiveEngine(svc)
             svc.proactive.start()
@@ -281,6 +382,94 @@ def create_app(services=build_services) -> FastAPI:
             ". Ricollega e spunta tutti i permessi.</p>") if missing else ""
         return _page("Account Google collegato", f"{html.escape(email or '')} è collegato ad Alfred. "
                                                   f"Puoi chiudere questa pagina e tornare all'app.{note}")
+
+    @app.get("/files/cad/{cad_id}/{fname}")
+    async def cad_file(cad_id: int, fname: str, authorization: str | None = Header(default=None)):
+        """File di un modello 3D (tavola PNG, GLB per il visore, STL, STEP) per l'app: solo i progetti dell'utente."""
+        auth: Authenticator = app.state.auth
+        svc: AlfredService = app.state.alfred
+        user = auth.authenticate(authorization)
+        if user is None:
+            raise HTTPException(status_code=401)
+        if svc.projects is None or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", fname):
+            raise HTTPException(status_code=404)
+        data = await svc.projects.cad_file(user.id, cad_id, fname)
+        if data is None:
+            raise HTTPException(status_code=404)
+        media = {"png": "image/png", "glb": "model/gltf-binary", "stl": "model/stl", "step": "model/step",
+                 "py": "text/x-python"}.get(fname.rsplit(".", 1)[-1].lower(), "application/octet-stream")
+        return Response(content=data, media_type=media, headers={
+            "Cache-Control": "private, max-age=300",
+            "Content-Disposition": f'inline; filename="{fname}"'})
+
+    @app.get("/usage")
+    async def usage(days: int = 30, only_me: bool = False, authorization: str | None = Header(default=None)):
+        """Consumi dei modelli AI: totale, proiezione al mese, per agente, per modello, per giorno (e per utente)."""
+        auth: Authenticator = app.state.auth
+        svc: AlfredService = app.state.alfred
+        user = auth.authenticate(authorization)
+        if user is None:
+            raise HTTPException(status_code=401)
+        return await svc.usage_report(user.id, days, only_me)
+
+    @app.get("/files/pcb/{pcb_id}.zip")
+    async def pcb_file(pcb_id: int, authorization: str | None = Header(default=None)):
+        """Il progetto KiCad di un circuito stampato dell'Officina (zip), solo del proprietario."""
+        auth: Authenticator = app.state.auth
+        svc: AlfredService = app.state.alfred
+        user = auth.authenticate(authorization)
+        if user is None:
+            raise HTTPException(status_code=401)
+        if svc.projects is None:
+            raise HTTPException(status_code=404)
+        found = await svc.projects.pcb_zip(user.id, pcb_id)
+        if found is None:
+            raise HTTPException(status_code=404)
+        name, data = found
+        return Response(content=data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}-kicad.zip"'})
+
+    @app.get("/files/study/{path_id}.pdf")
+    async def study_file(path_id: int, kind: str = "corso", solutions: bool = True, topics: str = "",
+                         authorization: str | None = Header(default=None)):
+        """PDF del corso o scheda di esercizi di un percorso di studio, generato al volo, solo del proprietario."""
+        auth: Authenticator = app.state.auth
+        svc: AlfredService = app.state.alfred
+        user = auth.authenticate(authorization)
+        if user is None:
+            raise HTTPException(status_code=401)
+        if svc.study is None or kind not in ("corso", "esercizi"):
+            raise HTTPException(status_code=404)
+        try:
+            tl = [int(x) for x in topics.split(",") if x.strip()] or None
+        except ValueError:
+            raise HTTPException(status_code=400) from None
+        tz = await svc.store.timezone(user.id, svc.s.timezone)
+        from datetime import datetime as _dt
+        from zoneinfo import ZoneInfo as _Z
+        found = await svc.study.pdf(user.id, path_id, kind, solutions, tl, _dt.now(_Z(tz)).date())
+        if found is None:
+            raise HTTPException(status_code=404)
+        name, data = found
+        return Response(content=data, media_type="application/pdf", headers={
+            "Cache-Control": "private, no-store", "Content-Disposition": f'inline; filename="{name}"'})
+
+    @app.get("/files/body/{scan_id}/{fname}")
+    async def body_file(scan_id: int, fname: str, authorization: str | None = Header(default=None)):
+        """Foto, avatar 3D e tavola di una scansione del corpo: solo dell'utente che l'ha fatta."""
+        auth: Authenticator = app.state.auth
+        svc: AlfredService = app.state.alfred
+        user = auth.authenticate(authorization)
+        if user is None:
+            raise HTTPException(status_code=401)
+        if svc.bodyscans is None or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", fname):
+            raise HTTPException(status_code=404)
+        data = await svc.bodyscans.file(user.id, scan_id, fname)
+        if data is None:
+            raise HTTPException(status_code=404)
+        media = {"png": "image/png", "jpg": "image/jpeg", "glb": "model/gltf-binary"}.get(
+            fname.rsplit(".", 1)[-1].lower(), "application/octet-stream")
+        return Response(content=data, media_type=media, headers={"Cache-Control": "private, max-age=600"})
 
     @app.websocket("/ws/agent")
     async def ws_agent(websocket: WebSocket):

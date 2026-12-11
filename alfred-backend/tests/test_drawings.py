@@ -103,8 +103,8 @@ async def test_disegno_salvato_nel_progetto_e_sul_server(tmp_path):
         await pj.project_drawing_save.ainvoke({"project_id": 1, "kind": "vista", "title": "custodia",
                                                "spec": {**SPECS["vista"], "title": "Custodia v2"}})
         p = await projects.get(UID, 1)
-        assert [d["title"] for d in p["drawings"]] == ["Collegamenti", "custodia"]
-        assert "Custodia v2" in p["drawings"][1]["svg"]
+        assert [d["title"] for d in p["drawings"]] == ["custodia", "Collegamenti"]   # il più recente prima
+        assert "Custodia v2" in p["drawings"][0]["svg"]
         assert "drawing_id=1" in pj.project_text(p)
         read = await pj.project_drawing_read.ainvoke({"drawing_id": 2})
         assert "Custodia v2" in read
@@ -113,7 +113,8 @@ async def test_disegno_salvato_nel_progetto_e_sul_server(tmp_path):
         assert json.loads((folder / "disegni" / "collegamenti.json").read_text())["tipo"] == "collegamenti"
         assert "![Collegamenti](disegni/collegamenti.svg)" in (folder / "README.md").read_text()
         app = (await projects.app_data(UID))["projects"][0]["drawings"]
-        assert app[0]["file"] == "disegni/collegamenti.svg" and app[0]["svg"].startswith("<svg")
+        coll = next(d for d in app if d["title"] == "Collegamenti")
+        assert coll["file"] == "disegni/collegamenti.svg" and coll["svg"].startswith("<svg")
         t.user_text = "elimina il disegno della custodia"
         assert await pj.project_delete.ainvoke({"project_id": 1, "what": "drawing", "item_id": 2}) == "Eliminato."
         assert not (folder / "disegni" / "custodia.svg").exists()
@@ -143,3 +144,64 @@ def test_design_del_prodotto_errori():
     svg, p = dr.render("prodotto", {"views": [{"shapes": [{"type": "rect", "x": 0, "y": 0, "w": 5, "h": 5,
                                                             "color": "#123456", "finish": "boh"}]}]})
     assert p == [] and "url(#p0g0)" in svg          # finitura sconosciuta → opaca, con il suo gradiente
+
+
+async def test_nuovo_design_del_prodotto_sostituisce_il_vecchio(tmp_path):
+    store = await Store(str(tmp_path / "a.db")).open()
+    projects = pj.Projects(store.db, ProjectFiles(tmp_path / "progetti"))
+    await projects.setup()
+    pj.configure(projects)
+    tok = current_turn.set(Turn(user_id=UID, tz="Europe/Rome", user_text="cambia design"))
+    try:
+        await pj.project_create.ainvoke({"title": "Bracciale", "goal": "battito"})
+        spec = SPECS["prodotto"]
+        await pj.project_drawing_save.ainvoke({"project_id": 1, "kind": "prodotto", "title": "Design", "spec": spec})
+        # solo i colori cambiati: salvato, ma il modello viene avvisato
+        recolor = json.loads(json.dumps(spec))
+        recolor["colorways"][0]["colors"]["body"] = "#123456"
+        out = await pj.project_drawing_save.ainvoke({"project_id": 1, "kind": "prodotto", "title": "Design nuovo",
+                                                     "spec": recolor})
+        assert "IDENTICHE" in out
+        # forme nuove con un altro titolo: sostituisce il design precedente (uno solo per prodotto)
+        new = json.loads(json.dumps(spec))
+        new["views"][0]["shapes"][0]["h"] = new["views"][0]["shapes"][0]["h"] / 2
+        out = await pj.project_drawing_save.ainvoke({"project_id": 1, "kind": "prodotto", "title": "Stile capsula",
+                                                     "spec": new})
+        assert "IDENTICHE" not in out
+        p = await projects.get(UID, 1)
+        assert [(d["kind"], d["title"]) for d in p["drawings"]] == [("prodotto", "Stile capsula")]
+    finally:
+        current_turn.reset(tok)
+        await store.close()
+
+
+BAND = {"template": "bracciale", "title": "Pulse", "pod": {"length": 38, "width": 22, "thickness": 10.5},
+        "strap": {"width": 24, "material": "tessuto", "clasp": "fibbia"}, "charging": "pogo",
+        "stack": [{"part": "MAX30102", "mm": 1.6}, {"part": "PCB", "mm": 0.8},
+                  {"part": "XIAO", "mm": 2.0, "w": 17.5, "l": 21}, {"part": "LiPo", "mm": 4.0, "w": 17, "l": 30}]}
+
+
+def test_bracciale_a_capsula_quattro_viste():
+    svg, problems = dr.render("prodotto", BAND)
+    assert problems == []
+    texts = _texts(svg)
+    for name in ("Al polso", "Fronte", "Profilo", "Retro"):
+        assert name in texts
+    assert any("Spessore 10.5 mm" in t for t in texts) and any("nascosta" in t for t in texts)
+    # capsula a vista: si può, ma va chiesto
+    svg, problems = dr.render("prodotto", {**BAND, "pod": {**BAND["pod"], "hidden": False}})
+    assert problems == [] and "nascosta" not in svg
+    # nascosta in un cinturino più stretto della capsula: errore spiegato
+    _, problems = dr.render("prodotto", {**BAND, "strap": {"width": 20}})
+    assert any("cinturino" in p for p in problems)
+
+
+def test_bracciale_troppo_sottile_o_componente_che_non_entra():
+    thin = {**BAND, "pod": {**BAND["pod"], "thickness": 3.2}}
+    _, problems = dr.render("prodotto", thin)
+    assert problems and "troppo sottile" in problems[0] and "10.2" in problems[0]
+    big = {**BAND, "stack": [*BAND["stack"][:3], {"part": "LiPo 503040", "mm": 5, "w": 30, "l": 40}]}
+    _, problems = dr.render("prodotto", big)
+    assert any("non entra" in p for p in problems)
+    _, problems = dr.render("prodotto", {k: v for k, v in BAND.items() if k != "stack"})
+    assert any("stack" in p for p in problems)

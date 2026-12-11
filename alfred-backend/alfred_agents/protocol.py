@@ -24,6 +24,13 @@ MEAL_ADD = "meal.add"   # server → client: pasto registrato dalla chat, l'app 
 BODY_REQUEST = "body.request"   # client → server: peso, altezza e BMI
 BODY_UPDATE = "body.update"     # client → server: {weightKg?, heightCm?}
 BODY_DATA = "body.data"         # server → client: {weightKg, heightCm, age, bmi…, history}
+# scansione del corpo (Personal Trainer): foto + misure → composizione, obiettivi, avatar 3D; file su /files/body/
+BODYSCAN_RUN = "bodyscan.run"         # client → server: {front, side?, mime, sex, age, heightCm, weightKg, waistCm,
+                                      #   neckCm, hipCm?, activity, goal, trainingYears, biaBf?}
+BODYSCAN_LIST = "bodyscan.list"       # client → server: {}
+BODYSCAN_DELETE = "bodyscan.delete"   # client → server: {id?} (senza id: tutte)
+BODYSCAN_RESULT = "bodyscan.result"   # server → client: {scan, text} oppure errore
+BODYSCAN_DATA = "bodyscan.data"       # server → client: {scans: […]}
 CHAT_HISTORY_REQUEST = "chat.history.request"   # client → server: {since?, before?, limit?} (ms)
 CHAT_HISTORY = "chat.history"                   # server → client: {messages: [{id, fromMe, text, agent, ts}], hasMore}
 CHAT_CLEAR = "chat.clear"                       # client → server: nuova conversazione (Alfred dimentica la chat)
@@ -89,7 +96,26 @@ PANTRY_DATA = "pantry.data"
 DEVICE_REGISTERED = "device.registered"
 PLAN_DELETED = "plan.deleted"
 STUDY_DATA = "study.data"
+STUDY_SESSION = "study.session"   # server → client: sessione di ripasso {sessionId, mode, items, timeLimitS?}
+STUDY_REPORT = "study.report"     # server → client: rapporto di fine ripasso {total, correct, grade, topics, weak}
+STUDY_PDF = "study.pdf"           # server → client: PDF pronto {pathId, kind, solutions, topics, title}
+                                  #   si scarica da GET /files/study/{pathId}.pdf?kind=…&solutions=…&topics=1,2
 PROJECTS_DATA = "projects.data"
+# costruzione di un modello 3D dell'Officina, in diretta: l'app mostra l'ologramma "in costruzione" e poi il modello
+CAD_PROGRESS = "cad.progress"
+# consumi dei modelli AI (contatore in alfred_agents/usage.py)
+USAGE_REQUEST = "usage.request"   # client → server: {days?: 30, onlyMe?: false}
+# autonomia (autonomy.py, triggers.py, review.py): autorizzazioni permanenti, registro, regole, lezioni
+AUTONOMY_REQUEST = "autonomy.request"   # client → server: {}
+AUTONOMY_DATA = "autonomy.data"         # server → client: {rules, log, triggers, triggerLog, lessons, review}
+AUTONOMY_UNDO = "autonomy.undo"         # client → server: {logId}
+AUTONOMY_RULE = "autonomy.rule"         # client → server: {id, enabled?: bool, delete?: true}
+TRIGGER_UPDATE = "trigger.update"       # client → server: {id, enabled?: bool, delete?: true}
+LESSON_UPDATE = "lesson.update"         # client → server: {id, action: reject|forget} (approvare = card)
+AUTONOMY_DONE = "autonomy.done"         # server → client: azione fatta da sola {logId, title, message, canUndo, url?}
+AUTONOMY_RESULT = "autonomy.result"     # server → client: {ok, message}
+USAGE_DATA = "usage.data"         # server → client: report (totali, per agente, per modello, per giorno)  # server → client: {stage: building|done|failed, projectId, projectTitle, name, title,
+                               #   cadId?, version?, parts?, error?}
 RESEARCH_LIST = "research.list"            # server → app: {researches: [...]}
 RESEARCH_ITEM = "research.item"            # server → app: una ricerca (avanzamento, o completa con il rapporto)
 RESEARCH_CARD = "research.card"            # server → app: ricerca finita, card in chat

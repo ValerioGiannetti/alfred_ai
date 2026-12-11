@@ -38,6 +38,8 @@ import org.vosk.android.SpeechService
  *              ricontrolla la voce e invia chat.message (source = "voice"), poi torna in WAKE.
  *   ENROLL  -> come WAKE, ma raccoglie gli x-vector di N pronunce di "alfred" e crea l'impronta.
  *   SPEAKING-> microfono in pausa mentre il TTS legge la risposta.
+ *   SEGUITO -> conversazione continua: finita la risposta a voce, torna in COMMAND senza saluto per qualche
+ *              secondo, così si può continuare senza ridire "Alfred". "Grazie" / "basta così" chiudono.
  */
 class AlfredListenerService : Service(), RecognitionListener {
 
@@ -69,6 +71,13 @@ class AlfredListenerService : Service(), RecognitionListener {
     private var enrollStage = EnrollStage.PHRASES
     private var enrollAcceptFrom = 0L
     private var tts: AlfredTts? = null
+    /** Risposte a voce ancora da leggere: finite tutte, si apre l'ascolto di seguito. */
+    private val replyIds = mutableSetOf<String>()
+    private var followUpJob: Job? = null
+    /** true quando il comando in corso è il "seguito" di una conversazione (niente "Alfred" prima). */
+    private var followUp = false
+    /** true appena l'utente ha cominciato a parlare nel comando in corso (il tempo si allunga). */
+    private var heardSpeech = false
     private var tone: ToneGenerator? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -79,7 +88,12 @@ class AlfredListenerService : Service(), RecognitionListener {
         tts = AlfredTts(
             this,
             onSpeaking = { speaking -> mainHandler.post { onTtsSpeaking(speaking) } },
-            onUtteranceDone = { id -> mainHandler.post { if (id == pendingGreetingId) onGreetingDone() } },
+            onUtteranceDone = { id ->
+                mainHandler.post {
+                    if (id == pendingGreetingId) onGreetingDone()
+                    if (replyIds.remove(id) && replyIds.isEmpty()) scheduleFollowUp()
+                }
+            },
         )
 
         scope.launch {
@@ -96,7 +110,10 @@ class AlfredListenerService : Service(), RecognitionListener {
         }
         scope.launch {
             container.repository.voiceReplies.collect { reply ->
-                if (settings.ttsEnabled) tts?.speak(reply)
+                if (settings.ttsEnabled) {
+                    followUpJob?.cancel()
+                    tts?.speak(reply)?.let { replyIds += it }
+                }
             }
         }
     }
@@ -200,16 +217,19 @@ class AlfredListenerService : Service(), RecognitionListener {
      * Con `greet`: Alfred dice "Ciao <nome>, come posso aiutarti?" e il microfono si apre solo quando
      * ha finito di parlare (così non registra la propria voce). Senza saluto: beep e via.
      */
-    private fun startCommand(greet: Boolean = false) {
+    private fun startCommand(greet: Boolean = false, isFollowUp: Boolean = false) {
         models ?: return
         mode = Mode.COMMAND
+        followUp = isFollowUp
+        heardSpeech = false
+        followUpJob?.cancel()
         commandListening = false
         commandTimeout?.cancel()
         ListenerStateBus.setPartial("")
         stopRecognition()
-        publish(ListenState.COMMAND, "Ti ascolto…")
+        publish(ListenState.COMMAND, if (isFollowUp) "Continui pure…" else "Ti ascolto…")
 
-        val greetingText = AlfredTts.greeting(settings.userName)
+        val greetingText = AlfredTts.greeting(settings.userName, settings.addressAs)
         val id = if (greet && settings.greetingEnabled) tts?.speak(greetingText, flush = true) else null
         if (id != null) {
             pendingGreetingId = id
@@ -220,8 +240,21 @@ class AlfredListenerService : Service(), RecognitionListener {
                 if (pendingGreetingId == id) onGreetingDone()
             }
         } else {
-            beep(ToneGenerator.TONE_PROP_ACK)
+            beep(if (isFollowUp) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_ACK)
             mainHandler.postDelayed({ beginCommandRecognition() }, 180) // per non registrare il beep
+        }
+    }
+
+    /**
+     * Conversazione continua: finita di leggere l'ultima risposta, se Alfred stava aspettando "Alfred",
+     * apre il microfono per il seguito. Una breve attesa: se arriva un'altra risposta (più esperti), aspetta anche quella.
+     */
+    private fun scheduleFollowUp() {
+        followUpJob?.cancel()
+        if (!settings.followUp || !settings.alwaysListening) return
+        followUpJob = scope.launch {
+            delay(FOLLOW_UP_GRACE_MS)
+            if (mode == Mode.WAKE && replyIds.isEmpty() && models != null) startCommand(greet = false, isFollowUp = true)
         }
     }
 
@@ -239,29 +272,47 @@ class AlfredListenerService : Service(), RecognitionListener {
             val rec = Recognizer(m.command, SAMPLE_RATE).apply { m.speaker?.let { setSpeakerModel(it) } }
             startRecognition(rec)
             commandListening = true
-            publish(ListenState.COMMAND, "Ti ascolto…")
-            // il tempo per parlare parte da qui, non dall'inizio del saluto
-            commandTimeout?.cancel()
-            commandTimeout = scope.launch {
-                delay(COMMAND_TIMEOUT_MS)
-                if (mode == Mode.COMMAND) finishCommand(null)
-            }
+            publish(ListenState.COMMAND, if (followUp) "Continui pure…" else "Ti ascolto…")
+            // il tempo per parlare parte da qui, non dall'inizio del saluto; nel seguito è più corto:
+            // se non dici nulla, torna ad aspettare "Alfred"
+            armCommandTimeout(if (followUp) FOLLOW_UP_TIMEOUT_MS else COMMAND_TIMEOUT_MS)
         } catch (e: Exception) {
             fail(e)
         }
     }
 
+    private fun armCommandTimeout(ms: Long) {
+        commandTimeout?.cancel()
+        commandTimeout = scope.launch {
+            delay(ms)
+            if (mode == Mode.COMMAND) finishCommand(null)
+        }
+    }
+
     private fun finishCommand(text: String?) {
         commandTimeout?.cancel()
+        val wasFollowUp = followUp
+        followUp = false
         pendingGreetingId = null
         greetingFallback?.cancel()
         commandListening = false
         ListenerStateBus.setPartial("")
+        if (!text.isNullOrBlank() && wasFollowUp && CLOSING.matches(text.lowercase().trim())) {
+            // "grazie", "basta così": la conversazione è finita, si torna ad aspettare "Alfred"
+            tts?.speak(AlfredTts.goodbye(settings.addressAs), flush = true)
+            resumeOrStop()
+            return
+        }
+        if (!text.isNullOrBlank() && wasFollowUp && text.lowercase().trim() == WAKE_WORD) {
+            startCommand(greet = true)          // ha richiamato "Alfred" nel seguito: saluto e ascolto
+            return
+        }
         if (!text.isNullOrBlank()) {
             // App bloccata con PIN: la voce non deve aggirare il blocco. Si accettano comandi solo
             // se la verifica della tua voce è attiva (altrimenti chiunque potrebbe parlare ad Alfred).
             if (container.appLock.isLocked && !settings.verifyActive) {
-                tts?.speak("Per sicurezza sblocca prima l'app, oppure attiva il riconoscimento della tua voce.", flush = true)
+                tts?.speak(if (settings.addressAs == "nome") "Per sicurezza sblocca prima l'app, oppure attiva il riconoscimento della tua voce."
+                    else "Per sicurezza, ${settings.addressAs}, sblocchi prima l'app oppure attivi il riconoscimento della sua voce.", flush = true)
                 Notifications.update(this, "Comando ignorato: app bloccata")
             } else {
                 container.repository.sendChat(text, source = "voice")
@@ -528,6 +579,10 @@ class AlfredListenerService : Service(), RecognitionListener {
         if (mode != Mode.COMMAND || !commandListening || hypothesis == null) return
         val partial = runCatching { JSONObject(hypothesis).optString("partial") }.getOrDefault("")
         ListenerStateBus.setPartial(partial)
+        if (!heardSpeech && partial.isNotBlank()) {   // sta parlando: più tempo per finire la frase
+            heardSpeech = true
+            armCommandTimeout(COMMAND_SPEECH_MS)
+        }
     }
 
     override fun onResult(hypothesis: String?) = handleResult(hypothesis)
@@ -666,6 +721,7 @@ class AlfredListenerService : Service(), RecognitionListener {
 
     override fun onDestroy() {
         commandTimeout?.cancel()
+        followUpJob?.cancel()
         enrollTimeout?.cancel()
         testTimeout?.cancel()
         greetingFallback?.cancel()
@@ -692,6 +748,16 @@ class AlfredListenerService : Service(), RecognitionListener {
 
         private const val SAMPLE_RATE = 16_000f
         private const val COMMAND_TIMEOUT_MS = 8_000L
+        /** Seguito della conversazione: secondi per cominciare a parlare, poi torna ad aspettare "Alfred". */
+        private const val FOLLOW_UP_TIMEOUT_MS = 6_000L
+        private const val FOLLOW_UP_GRACE_MS = 400L
+        /** Quando hai cominciato a parlare: tempo massimo per finire la frase. */
+        private const val COMMAND_SPEECH_MS = 15_000L
+        /** Frasi che chiudono la conversazione nel seguito (non vengono mandate ad Alfred). */
+        private val CLOSING = Regex(
+            "^(?:ok(?:ay)?[ ,]*)?(?:grazie(?: mille| tante| alfred)?|basta(?: così)?|niente(?: altro)?|nient'?altro|" +
+                "a posto(?: così)?|è tutto|tutto qui|va bene(?: grazie| così)?|no grazie|stop|fine|perfetto(?: grazie)?)[.!]*$"
+        )
         private const val ENROLL_TIMEOUT_MS = 180_000L
         private const val STALE_RESULT_MS = 300L
         const val ENROLL_PHRASES = 5

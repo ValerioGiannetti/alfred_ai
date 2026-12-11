@@ -270,10 +270,11 @@ class CorpusStore:
         by_source = {r["source"]: {"documenti": r["n"], "token": r["t"]} for r in self.db.execute(
             "SELECT source, COUNT(*) n, COALESCE(SUM(tokens),0) t FROM docs WHERE domain=? GROUP BY source",
             (domain,))}
+        pend = self.db.execute("SELECT COUNT(*) n FROM docs WHERE domain=? AND indexed=0", (domain,)).fetchone()
         last = self.db.execute("SELECT run, started, tokens FROM trainings WHERE domain=? ORDER BY started DESC "
                                "LIMIT 1", (domain,)).fetchone()
         return {"documenti": tot["n"], "token": tot["t"], "nuovi_documenti": new["n"], "nuovi_token": new["t"],
-                "per_fonte": by_source,
+                "da_indicizzare": pend["n"], "per_fonte": by_source,
                 "ultimo_addestramento": dict(last) if last else None}
 
     def status_path(self, domain: str) -> Path:

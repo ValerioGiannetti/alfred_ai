@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Cloud
@@ -117,6 +119,8 @@ fun SettingsScreen(vm: MainViewModel, padding: PaddingValues) {
         VoiceSection(settings, listen, vm)
         AlfredVoiceSection(settings, vm)
         MyVoiceSection(settings, vm)
+        AutonomySection(vm)
+        UsageSection(vm)
         Text(
             "Alfred v${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.bodySmall,
@@ -728,7 +732,7 @@ private fun ProfileSection(settings: AppSettings, vm: MainViewModel) {
     Section("Profilo", Icons.Outlined.MonitorWeight) {
         Text("Come ti chiami?", style = MaterialTheme.typography.bodyLarge)
         Text(
-            "Alfred ti saluta così: \"${com.alfred.app.voice.AlfredTts.greeting(name)}\"",
+            "Alfred ti saluta così: \"${com.alfred.app.voice.AlfredTts.greeting(name, settings.addressAs)}\"",
             style = MaterialTheme.typography.bodySmall, color = TextSecondary,
         )
         Spacer(Modifier.height(8.dp))
@@ -835,7 +839,7 @@ private fun AlfredVoiceSection(settings: AppSettings, vm: MainViewModel) {
     var selected by rememberSaveable(settings.ttsVoice) { mutableStateOf(settings.ttsVoice) }
     var rate by rememberSaveable(settings.ttsRate) { mutableFloatStateOf(settings.ttsRate) }
     var pitch by rememberSaveable(settings.ttsPitch) { mutableFloatStateOf(settings.ttsPitch) }
-    val greetingText = com.alfred.app.voice.AlfredTts.greeting(settings.userName)
+    val greetingText = com.alfred.app.voice.AlfredTts.greeting(settings.userName, settings.addressAs)
 
     fun play(voice: String?) {
         preview.configure(voice, rate, pitch)
@@ -849,6 +853,23 @@ private fun AlfredVoiceSection(settings: AppSettings, vm: MainViewModel) {
             subtitle = if (settings.greetingEnabled) "Dice \"$greetingText\" e poi ti ascolta" else "Solo un beep, poi ti ascolta",
             checked = settings.greetingEnabled,
             onChange = { vm.setGreeting(it) },
+        )
+        Text("Come ti chiama", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("signore" to "Signore", "signora" to "Signora", "nome" to "Per nome").forEach { (key, label) ->
+                androidx.compose.material3.FilterChip(
+                    selected = settings.addressAs == key, onClick = { vm.setAddressAs(key) },
+                    label = { Text(label) },
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = OrangeSoft),
+                )
+            }
+        }
+        SwitchRow(
+            title = "Conversazione continua",
+            subtitle = if (settings.followUp) "Dopo la risposta resta in ascolto qualche secondo: puoi continuare senza ridire \"Alfred\". \"Grazie\" o \"basta così\" per chiudere."
+                else "Dopo ogni risposta devi ridire \"Alfred\"",
+            checked = settings.followUp,
+            onChange = { vm.setFollowUp(it) },
         )
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Divider)
 
@@ -1257,3 +1278,192 @@ private fun BriefingTimeDialog(initial: String, onDismiss: () -> Unit, onPick: (
     )
 }
 
+
+/** Consumi dei modelli AI: quanto costa Alfred, per agente e per modello, con la proiezione al mese. */
+/** Autonomia: cosa Alfred può fare da solo, cosa ha fatto (con Annulla), regole «quando… allora…», lezioni. */
+@Composable
+private fun AutonomySection(vm: MainViewModel) {
+    val data by vm.autonomy.collectAsStateWithLifecycle()
+    val note by vm.autonomyNote.collectAsStateWithLifecycle()
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    val online = connection == com.alfred.app.net.ConnectionState.CONNECTED
+    LaunchedEffect(online) { if (online) vm.requestAutonomy() }
+    val fmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ITALY) }
+    Section("Autonomia", Icons.Outlined.AutoMode) {
+        val d = data
+        if (!online || d == null) {
+            Text(if (online) "Carico…" else "Collegati al server.", color = TextSecondary)
+            return@Section
+        }
+        note?.let {
+            Text(it, color = Orange, style = MaterialTheme.typography.bodySmall)
+            LaunchedEffect(it) { kotlinx.coroutines.delay(4000); vm.clearAutonomyNote() }
+        }
+        Text("Cosa faccio da solo", fontWeight = FontWeight.SemiBold)
+        if (d.rules.isEmpty()) Text("Niente: ti chiedo sempre conferma. Puoi dirmi per esempio «d'ora in poi " +
+            "gli eventi in calendario creali da solo».", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        d.rules.forEach { r ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(r.label.replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.Medium)
+                    Text(r.description, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+                Switch(checked = r.enabled, onCheckedChange = { vm.autonomyRule(r.id, enabled = it) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Orange))
+                TextButton(onClick = { vm.autonomyRule(r.id, delete = true) }) { Text("Revoca") }
+            }
+        }
+        Text("Cancellazioni, pagamenti e prenotazioni chiedono sempre la tua conferma.",
+            style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Spacer(Modifier.height(12.dp))
+        Text("Regole «quando… allora…»", fontWeight = FontWeight.SemiBold)
+        if (d.triggers.isEmpty()) Text("Nessuna. Prova: «quando mi scrive la scuola avvisami» o «ogni lunedì alle 7 " +
+            "ricordami il vetro».", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        d.triggers.forEach { t ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(t.name, fontWeight = FontWeight.Medium)
+                    Text(t.description + (if (t.firedCount > 0) " · partita ${t.firedCount} volte" else ""),
+                        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+                Switch(checked = t.enabled, onCheckedChange = { vm.triggerUpdate(t.id, enabled = it) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Orange))
+                TextButton(onClick = { vm.triggerUpdate(t.id, delete = true) }) { Text("Elimina") }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Registro (30 giorni)", fontWeight = FontWeight.SemiBold)
+        if (d.log.isEmpty()) Text("Nessuna azione ancora.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        val src = mapOf("auto" to "da solo", "confermata" to "confermata da te", "regola" to "da una regola")
+        d.log.take(30).forEach { e ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(e.title, maxLines = 1, style = MaterialTheme.typography.bodyMedium,
+                        color = if (e.undone) TextSecondary else Color.Unspecified)
+                    Text("${fmt.format(java.util.Date(e.ts))} · ${src[e.source] ?: e.source}" +
+                        (if (e.status != "done") " · ${e.status}" else "") + (if (e.undone) " · annullata" else ""),
+                        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+                if (e.canUndo) TextButton(onClick = { vm.autonomyUndo(e.id) }) { Text("Annulla") }
+            }
+        }
+        d.lessons?.let { lessons ->
+            Spacer(Modifier.height(12.dp))
+            Text("Revisione notturna", fontWeight = FontWeight.SemiBold)
+            d.review?.let { Text(it.text.lines().drop(1).joinToString("\n").ifBlank { it.text },
+                style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
+            if (lessons.isEmpty()) Text("Nessuna lezione.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            lessons.forEach { l ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${l.label}${if (l.status == "proposed") " · da approvare" else ""}",
+                            fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall)
+                        Text(l.text, style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { vm.lessonUpdate(l.id, if (l.status == "proposed") "reject" else "forget") }) {
+                        Text(if (l.status == "proposed") "Scarta" else "Togli")
+                    }
+                }
+            }
+            if (lessons.any { it.status == "proposed" }) Text("Per approvarle usa le card in chat, oppure chiedimi " +
+                "«approva la lezione n° …».", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun UsageSection(vm: MainViewModel) {
+    val usage by vm.usage.collectAsStateWithLifecycle()
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    val online = connection == com.alfred.app.net.ConnectionState.CONNECTED
+    var days by remember { mutableStateOf(30) }
+    var onlyMe by remember { mutableStateOf(false) }
+    LaunchedEffect(days, onlyMe, online) { if (online) vm.requestUsage(days, onlyMe) }
+    Section("Consumi AI", Icons.Outlined.Insights) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1 to "Oggi", 7 to "7 giorni", 30 to "30 giorni").forEach { (d, l) ->
+                androidx.compose.material3.FilterChip(selected = days == d, onClick = { days = d },
+                    label = { Text(l) },
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = OrangeSoft))
+            }
+            androidx.compose.material3.FilterChip(selected = onlyMe, onClick = { onlyMe = !onlyMe },
+                label = { Text("Solo io") },
+                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = OrangeSoft))
+        }
+        Spacer(Modifier.height(10.dp))
+        val u = usage
+        when {
+            !online -> Text("Collegati al server per vedere i consumi.", color = TextSecondary)
+            u == null -> Text("Carico…", color = TextSecondary)
+            u.calls == 0 -> Text("Nessun consumo registrato in questo periodo: il contatore parte dall'aggiornamento " +
+                "del server.", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            else -> {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(money(u.total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(10.dp))
+                    Text("≈ ${money(u.perMonth)} al mese", color = TextSecondary,
+                        modifier = Modifier.padding(bottom = 4.dp))
+                }
+                Text("${u.calls} chiamate · ${tok(u.tokensIn)} token in ingresso · ${tok(u.tokensOut)} in uscita" +
+                    (if (u.gpuSeconds > 0) " · ${"%.0f".format(u.gpuSeconds / 60)} min di GPU" else ""),
+                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Spacer(Modifier.height(12.dp))
+                Text("Per agente", fontWeight = FontWeight.SemiBold)
+                val maxCost = u.byAgent.maxOfOrNull { it.cost }?.takeIf { it > 0 } ?: 1.0
+                u.byAgent.take(10).forEach { a -> UsageBar(a.label ?: a.agent ?: "?", a.cost, a.cost / maxCost, a.calls) }
+                Spacer(Modifier.height(10.dp))
+                Text("Per modello", fontWeight = FontWeight.SemiBold)
+                u.byProvider.forEach { p ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        Text((if (p.provider == "locale") "GPU nostra · " else "Groq · ") + (p.model ?: ""),
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        Text(money(p.cost), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (u.byUser.size > 1) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Per persona", fontWeight = FontWeight.SemiBold)
+                    u.byUser.forEach { p ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text(p.user_id?.substringAfterLast('/') ?: "?", Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall)
+                            Text(money(p.cost), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (u.unknownPrices.isNotEmpty()) Text("Prezzo stimato per: ${u.unknownPrices.joinToString()}",
+                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Spacer(Modifier.height(6.dp))
+                Text(u.note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsageBar(label: String, cost: Double, frac: Double, calls: Int) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text("${money(cost)} · $calls", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(OrangeSoft)) {
+            Box(Modifier.fillMaxWidth(frac.toFloat().coerceIn(0.02f, 1f)).height(6.dp)
+                .clip(RoundedCornerShape(3.dp)).background(Orange))
+        }
+    }
+}
+
+private fun money(v: Double) = when {
+    v >= 1 -> String.format(java.util.Locale.ITALIAN, "%.2f $", v)
+    v >= 0.01 -> String.format(java.util.Locale.ITALIAN, "%.3f $", v)
+    else -> String.format(java.util.Locale.ITALIAN, "%.4f $", v)
+}
+
+private fun tok(n: Long) = when {
+    n >= 1_000_000 -> String.format(java.util.Locale.ITALIAN, "%.1f M", n / 1e6)
+    n >= 1_000 -> "${n / 1000} k"
+    else -> "$n"
+}

@@ -588,6 +588,77 @@ class AlfredRepository(
 
     fun requestBody() { socket.send(Envelope(type = MsgType.BODY_REQUEST)) }
 
+    // ---------- consumi AI ----------
+    private val _usage = MutableStateFlow<com.alfred.app.net.UsageData?>(null)
+    val usage: StateFlow<com.alfred.app.net.UsageData?> = _usage.asStateFlow()
+    fun requestUsage(days: Int, onlyMe: Boolean = false) {
+        socket.send(Envelope.of(MsgType.USAGE_REQUEST, com.alfred.app.net.UsageRequest(days, onlyMe)))
+    }
+
+    // ---------- autonomia ----------
+    private val _autonomy = MutableStateFlow<com.alfred.app.net.AutonomyData?>(null)
+    val autonomy: StateFlow<com.alfred.app.net.AutonomyData?> = _autonomy.asStateFlow()
+    private val _autoDone = MutableStateFlow<List<com.alfred.app.net.AutonomyDone>>(emptyList())
+    /** Azioni fatte da sole in questa sessione, mostrate in chat con "Annulla" finché non le chiudi. */
+    val autoDone: StateFlow<List<com.alfred.app.net.AutonomyDone>> = _autoDone.asStateFlow()
+    private val _autonomyNote = MutableStateFlow<String?>(null)
+    val autonomyNote: StateFlow<String?> = _autonomyNote.asStateFlow()
+    fun requestAutonomy() { socket.send(Envelope(type = MsgType.AUTONOMY_REQUEST)) }
+    fun autonomyUndo(logId: Long) {
+        socket.send(Envelope.of(MsgType.AUTONOMY_UNDO, com.alfred.app.net.AutonomyUndo(logId)))
+        _autoDone.update { l -> l.filterNot { it.logId == logId } }
+    }
+    fun dismissAutoDone(logId: Long) { _autoDone.update { l -> l.filterNot { it.logId == logId } } }
+    fun autonomyRule(id: Long, enabled: Boolean? = null, delete: Boolean = false) =
+        socket.send(Envelope.of(MsgType.AUTONOMY_RULE, com.alfred.app.net.AutonomyToggle(id, enabled, delete.takeIf { it })))
+    fun triggerUpdate(id: Long, enabled: Boolean? = null, delete: Boolean = false) =
+        socket.send(Envelope.of(MsgType.TRIGGER_UPDATE, com.alfred.app.net.AutonomyToggle(id, enabled, delete.takeIf { it })))
+    fun lessonUpdate(id: Long, action: String) =
+        socket.send(Envelope.of(MsgType.LESSON_UPDATE, com.alfred.app.net.LessonUpdate(id, action)))
+    fun clearAutonomyNote() { _autonomyNote.value = null }
+
+    // ---------- costruzione dei modelli 3D in diretta ----------
+    private val _cadBuild = MutableStateFlow<com.alfred.app.net.CadProgress?>(null)
+    val cadBuild: StateFlow<com.alfred.app.net.CadProgress?> = _cadBuild.asStateFlow()
+    fun dismissCadBuild() { _cadBuild.value = null }
+
+    // ---------- scansione del corpo ----------
+    sealed interface BodyScanState {
+        data object Idle : BodyScanState
+        data object Running : BodyScanState
+        data class Done(val result: com.alfred.app.net.BodyScanResult) : BodyScanState
+        data class Failed(val message: String) : BodyScanState
+    }
+
+    private val _bodyScan = MutableStateFlow<BodyScanState>(BodyScanState.Idle)
+    val bodyScan: StateFlow<BodyScanState> = _bodyScan.asStateFlow()
+    private val _bodyScans = MutableStateFlow<List<com.alfred.app.net.BodyScan>>(emptyList())
+    val bodyScans: StateFlow<List<com.alfred.app.net.BodyScan>> = _bodyScans.asStateFlow()
+    private var bodyScanTimeout: Job? = null
+
+    fun runBodyScan(req: com.alfred.app.net.BodyScanRun) {
+        if (!socket.send(Envelope.of(MsgType.BODYSCAN_RUN, req))) {
+            _bodyScan.value = BodyScanState.Failed("Serve la connessione al server per la scansione")
+            return
+        }
+        _bodyScan.value = BodyScanState.Running
+        bodyScanTimeout?.cancel()
+        bodyScanTimeout = scope.launch {
+            delay(180_000)
+            if (_bodyScan.value == BodyScanState.Running) {
+                _bodyScan.value = BodyScanState.Failed("Il server non ha risposto in tempo, riprova")
+            }
+        }
+    }
+
+    fun resetBodyScan() { _bodyScan.value = BodyScanState.Idle }
+    fun requestBodyScans() { socket.send(Envelope(type = MsgType.BODYSCAN_LIST)) }
+    fun deleteBodyScan(id: Long?) {
+        if (!socket.send(Envelope.of(MsgType.BODYSCAN_DELETE, com.alfred.app.net.BodyScanDelete(id)))) {
+            scope.launch { _errors.emit("Serve la connessione al server per cancellare") }
+        }
+    }
+
     fun updateBody(u: com.alfred.app.net.BodyUpdate) {
         if (!socket.send(Envelope.of(MsgType.BODY_UPDATE, u))) {
             scope.launch { _errors.emit("Serve la connessione al server per salvare peso e altezza") }
@@ -609,6 +680,16 @@ class AlfredRepository(
 
     // ---------- studio (personale) ----------
 
+    // modalità ripasso: la sessione preparata dal server e il rapporto finale
+    private val _studySession = MutableStateFlow<com.alfred.app.net.StudySession?>(null)
+    val studySession: StateFlow<com.alfred.app.net.StudySession?> = _studySession.asStateFlow()
+    private val _studyReport = MutableStateFlow<com.alfred.app.net.StudyReport?>(null)
+    val studyReport: StateFlow<com.alfred.app.net.StudyReport?> = _studyReport.asStateFlow()
+    fun closeStudySession() { _studySession.value = null; _studyReport.value = null; requestStudy() }
+    // PDF preparati dal Tutor in chat: card con "Apri" e "Condividi"
+    private val _studyPdfs = MutableStateFlow<List<com.alfred.app.net.StudyPdf>>(emptyList())
+    val studyPdfs: StateFlow<List<com.alfred.app.net.StudyPdf>> = _studyPdfs.asStateFlow()
+    fun dismissStudyPdf(p: com.alfred.app.net.StudyPdf) { _studyPdfs.update { l -> l - p } }
     private val _study = MutableStateFlow<com.alfred.app.net.StudyData?>(null)
     val study: StateFlow<com.alfred.app.net.StudyData?> = _study.asStateFlow()
 
@@ -970,6 +1051,14 @@ class AlfredRepository(
             }
 
             MsgType.STUDY_DATA -> env.decodePayload<com.alfred.app.net.StudyData>()?.let { _study.value = it }
+            MsgType.STUDY_SESSION -> env.decodePayload<com.alfred.app.net.StudySession>()?.let {
+                _studyReport.value = null
+                _studySession.value = it
+            }
+            MsgType.STUDY_REPORT -> env.decodePayload<com.alfred.app.net.StudyReport>()?.let { _studyReport.value = it }
+            MsgType.STUDY_PDF -> env.decodePayload<com.alfred.app.net.StudyPdf>()?.let { p ->
+                _studyPdfs.update { l -> (l.filterNot { it.pathId == p.pathId && it.kind == p.kind } + p).takeLast(3) }
+            }
             MsgType.CHAT_FEEDBACK_RESULT -> env.decodePayload<com.alfred.app.net.ChatFeedbackResult>()?.let { r ->
                 // il server conferma il giudizio (anche quello dato da un altro telefono) oppure lo rifiuta
                 if (pendingRatings[r.id] == r.rating || !r.ok) pendingRatings.remove(r.id)
@@ -1017,6 +1106,25 @@ class AlfredRepository(
                 }
             }
             MsgType.BODY_DATA -> env.decodePayload<com.alfred.app.net.BodyData>()?.let { _body.value = it }
+            MsgType.USAGE_DATA -> env.decodePayload<com.alfred.app.net.UsageData>()?.let { _usage.value = it }
+            MsgType.AUTONOMY_DATA -> env.decodePayload<com.alfred.app.net.AutonomyData>()?.let { _autonomy.value = it }
+            MsgType.AUTONOMY_DONE -> env.decodePayload<com.alfred.app.net.AutonomyDone>()?.let { d ->
+                _autoDone.update { l -> (l.filterNot { it.logId == d.logId } + d).takeLast(5) }
+            }
+            MsgType.AUTONOMY_RESULT -> env.decodePayload<com.alfred.app.net.AutonomyResult>()?.let {
+                _autonomyNote.value = it.message
+            }
+            MsgType.CAD_PROGRESS -> env.decodePayload<com.alfred.app.net.CadProgress>()?.let { c ->
+                _cadBuild.value = c
+                if (c.stage == "done") requestProjects()
+            }
+            MsgType.BODYSCAN_RESULT -> env.decodePayload<com.alfred.app.net.BodyScanResult>()?.let { r ->
+                bodyScanTimeout?.cancel()
+                _bodyScan.value = BodyScanState.Done(r)
+                _bodyScans.update { listOf(r.scan) + it.filter { s -> s.id != r.scan.id } }
+                requestBody()                                   // peso aggiornato nel profilo
+            }
+            MsgType.BODYSCAN_DATA -> env.decodePayload<com.alfred.app.net.BodyScanData>()?.let { _bodyScans.value = it.scans }
             MsgType.RESEARCH_LIST -> env.decodePayload<com.alfred.app.net.ResearchList>()?.let {
                 _researches.value = it.researches
             }
@@ -1097,6 +1205,11 @@ class AlfredRepository(
                 }
                 if (e.domain == "exercise") {
                     (_exercise.value as? ExerciseState.Loading)?.let { _exercise.value = ExerciseState.Failed(it.title, e.message) }
+                    return@let
+                }
+                if (e.domain == "bodyscan" && _bodyScan.value == BodyScanState.Running) {
+                    bodyScanTimeout?.cancel()
+                    _bodyScan.value = BodyScanState.Failed(e.message)
                     return@let
                 }
                 if (e.domain == "recipe") {

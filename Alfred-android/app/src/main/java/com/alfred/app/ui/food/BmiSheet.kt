@@ -71,7 +71,7 @@ private fun fmt(v: Float) = if (v % 1f == 0f) v.toInt().toString() else String.f
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BmiSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+fun BmiSheet(vm: MainViewModel, onDismiss: () -> Unit, onBodyScan: (() -> Unit)? = null) {
     val body by vm.body.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.requestBody() }
     var weight by remember(body?.weightKg) { mutableStateOf(body?.weightKg?.let(::fmt).orEmpty()) }
@@ -114,6 +114,9 @@ fun BmiSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             Text("Il nutrizionista usa questi dati per calorie e piani. Puoi anche dirglieli in chat.",
                 style = MaterialTheme.typography.bodySmall, color = TextSecondary)
 
+            if (onBodyScan != null) androidx.compose.material3.OutlinedButton(
+                onClick = onBodyScan, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
+            ) { Text("Scansione del corpo: grasso, massa e avatar 3D", color = Orange) }
             body?.let { NeedSection(it) { u -> vm.updateBody(u) } }
             body?.history?.takeIf { it.size >= 2 }?.let { WeightHistory(it) }
         }

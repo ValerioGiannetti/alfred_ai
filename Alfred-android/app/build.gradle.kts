@@ -103,6 +103,7 @@ dependencies {
     // Immagini delle card concierge
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")          // disegni dell'Officina (SVG)
+    implementation("androidx.webkit:webkit:1.12.1")       // visore 3D dei modelli (model-viewer in WebView)
 
     // Health Connect: passi, battito e sonno (anche dal bracciale dell'Officina). 1.1.0 stabile, minSdk 26.
     implementation("androidx.health.connect:connect-client:1.1.0")

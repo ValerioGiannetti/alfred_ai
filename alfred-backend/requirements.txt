@@ -23,12 +23,28 @@ openai>=1.50
 
 # testo degli allegati email (PDF) e dei PDF del corpus degli esperti
 pypdf>=4.2
+# PDF generati: scheda di stampa dell'Officina, dispensa del corso e schede di esercizi dello Studio
+reportlab>=4.0
 
 # esperti ingegneri: unità di misura e calcolo simbolico (calcolatore isolato)
 pint>=0.24
 sympy>=1.13
+# Officina, laboratorio 3D: CAD parametrico (OpenCascade), mesh, render e GLB per il visore dell'app
+build123d>=0.9
+trimesh>=4.4
+pillow>=10
+numpy>=1.26
+scipy>=1.11           # elementi finiti della staffa, stima di Km e Vmax
+# ingegnere biochimico: sequenze, primer, restrizione, proteine
+biopython>=1.84
 # anthropic>=0.40        # solo se VISION_PROVIDER=anthropic o CONCIERGE_EXTRACTOR=anthropic
 
 # test
 pytest>=8
 pytest-asyncio>=0.23
+# scansione 3D del corpo dal video: sagome (onnxruntime arriva con fastembed), visual hull e marching cubes
+opencv-python-headless>=4.9
+scikit-image>=0.24
+onnxruntime>=1.17
+# circuito stampato: file KiCad (schematico, scheda, impronte)
+kiutils>=1.4.8

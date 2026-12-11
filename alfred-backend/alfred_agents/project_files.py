@@ -110,6 +110,35 @@ def readme(p: dict, files: list[str]) -> str:
         out += ["## Disegni", ""]
         for title, path in drawings:
             out += [f"### {title}", "", f"![{title}]({path})", ""]
+    models = p.get("cad") or []
+    if models:
+        out += ["## Modelli 3D", ""]
+        for m in models:
+            i = m.get("info") or {}
+            size = i.get("ingombro_totale_mm")
+            out += [f"### {m['title']} (v{m['version']}, {m['material']})", "",
+                    f"![{m['title']}](cad/{m['name']}/tavola.png)", ""]
+            if size:
+                out.append(f"Ingombro {size[0]} × {size[1]} × {size[2]} mm · massa {i.get('massa_totale_g')} g")
+            out.append(f"File: `cad/{m['name']}/` — STEP per altri CAD, STL per lo slicer, `modello.py` "
+                       f"(build123d) per modificarlo.")
+            for x in i.get("pezzi", []):
+                st = x.get("stampa") or {}
+                out.append(f"- **{x['nome']}**: {x['ingombro_mm'][0]}×{x['ingombro_mm'][1]}×{x['ingombro_mm'][2]} "
+                           f"mm, {x.get('massa_g')} g, stampa {st.get('orientamento_consigliato', '-')}, "
+                           f"sbalzi {st.get('sbalzi_percento', '-')}%")
+            out.append("")
+    pcbs = p.get("pcb") or []
+    if pcbs:
+        out += ["## Circuiti stampati (KiCad)", ""]
+        for b in pcbs:
+            s = b.get("summary") or {}
+            size = s.get("size_mm") or ["?", "?"]
+            out += [f"### {b['title']} (v{b['version']})", "", f"![anteprima](pcb/{b['name']}/anteprima.svg)", "",
+                    f"Scheda {size[0]} × {size[1]} mm, {len(s.get('parts', []))} componenti, "
+                    f"{len(s.get('nets', []))} reti. Apri `pcb/{b['name']}/{b['name']}.kicad_pro` in KiCad; i passi "
+                    f"sono in `pcb/{b['name']}/LEGGIMI.md`.", ""]
+            out += [f"- ⚠️ {w}" for w in s.get("warnings", [])] + ([""] if s.get("warnings") else [])
     if files:
         out += ["## File", ""] + [f"- [`{f}`]({f})" for f in files] + [""]
     return "\n".join(out)
@@ -170,7 +199,7 @@ class ProjectFiles:
         rel = self.folder(uid, p).relative_to(self.root)
         return str(rel / file) if file else str(rel)
 
-    def write(self, uid: str, p: dict) -> Path:
+    def write(self, uid: str, p: dict, binaries: dict[str, bytes] | None = None) -> Path:
         """Riscrive la cartella del progetto (sincrona: chiamala in un thread)."""
         target = self.folder(uid, p)
         base = self.user_dir(uid)
@@ -181,6 +210,12 @@ class ProjectFiles:
             f = tmp / rel
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(content, encoding="utf-8")
+        for rel, data in (binaries or {}).items():
+            if safe_relpath(rel) is None:
+                continue
+            f = tmp / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data)
         # il titolo può essere cambiato: via le vecchie cartelle dello stesso id
         for old in base.glob(f"{p['id']}-*"):
             if old.is_dir() and old != target:

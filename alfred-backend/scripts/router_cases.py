@@ -91,6 +91,15 @@ CASES: list[dict] = [
     # --- meccanica
     {"text": "Quanto si inflette un tubo d'acciaio di 3 metri con 200 kg al centro?", "exp": ["meccanica"]},
     {"text": "Calcola la tensione tangenziale in un albero da 25 mm con 120 Nm", "exp": ["meccanica"]},
+    # --- elettrica, informatica, biochimica
+    {"text": "Che condensatore mi serve per un passa basso RC a 500 Hz con 10k?", "exp": ["elettrica"]},
+    {"text": "Quanta corrente assorbe in media il sensore se dorme 59 secondi a 5 µA e lavora 1 secondo a 30 mA?",
+     "exp": ["elettrica"]},
+    {"text": "Ottimizza questa funzione Python che ordina i clienti per spesa", "exp": ["informatica"]},
+    {"text": "Questa query su PostgreSQL ci mette 4 secondi: come la miglioro?", "exp": ["informatica"]},
+    {"text": "Quanti mg di glucosio pesare per 250 mL a 5 mM?", "exp": ["biochimica"]},
+    {"text": "Che pH ha un tampone fosfato con 60 mM di base e 40 mM di acido?", "exp": ["biochimica"]},
+    {"text": "Avvia una missione di scoperta sulla staffa con un carico di 400 N", "exp": ["officina"]},
     # --- officina
     {"text": "Disegnami lo schema elettrico della stazione meteo", "exp": ["officina"]},
     {"text": "Voglio costruire un bracciale con sensori da collegare a Health Connect", "exp": ["officina"]},

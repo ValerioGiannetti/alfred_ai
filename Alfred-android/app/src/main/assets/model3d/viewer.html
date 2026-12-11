@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<!-- Visore 3D dei modelli di Alfred: model-viewer (Google, BSD-3) incluso nell'app, niente Internet.
+     ?src=…            modello GLB
+     &holo=1           stile ologramma: materiali azzurri traslucidi e luminosi, fondo scuro, linee di scansione,
+                       rotazione lenta
+     &src2=…           secondo modello (es. corpo obiettivo) da alternare con AlfredModel.toggle()          -->
+<script type="module" src="model-viewer.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #ffffff; font-family: sans-serif; overflow: hidden; }
+  model-viewer { width: 100%; height: 100%; --poster-color: transparent; --progress-bar-color: #e8772e;
+                 background: transparent; }
+  #err { position: absolute; top: 45%; width: 100%; text-align: center; color: #7a716a; display: none; }
+  body.holo { background: radial-gradient(ellipse at 50% 85%, #0b2a3d 0%, #050b14 60%, #02050a 100%); }
+  body.holo model-viewer { --progress-bar-color: #5fe3ff; filter: drop-shadow(0 0 10px rgba(80, 220, 255, .55)); }
+  /* linee di scansione e una banda luminosa che scorre */
+  #scan { position: absolute; inset: 0; pointer-events: none; display: none;
+          background: repeating-linear-gradient(to bottom, rgba(120, 230, 255, .06) 0 1px, transparent 1px 4px); }
+  #sweep { position: absolute; left: 0; right: 0; height: 18%; pointer-events: none; display: none;
+           background: linear-gradient(to bottom, transparent, rgba(120, 230, 255, .12), transparent);
+           animation: sweep 4.5s linear infinite; }
+  @keyframes sweep { from { top: -20%; } to { top: 100%; } }
+  /* base luminosa sotto il modello, come un proiettore */
+  #base { position: absolute; left: 20%; right: 20%; bottom: 6%; height: 7%; pointer-events: none; display: none;
+          border-radius: 50%; background: radial-gradient(ellipse, rgba(95, 227, 255, .45), transparent 70%); }
+  body.holo #scan, body.holo #sweep, body.holo #base { display: block; }
+  #label { position: absolute; top: 12px; width: 100%; text-align: center; color: #8feaff; font-size: 14px;
+           letter-spacing: .2em; text-transform: uppercase; display: none; text-shadow: 0 0 8px #3cc8ff; }
+  body.holo #label { display: block; }
+</style>
+</head>
+<body>
+<model-viewer id="mv" camera-controls touch-action="pan-y" shadow-intensity="0.9" shadow-softness="0.8"
+              exposure="1.05" environment-image="neutral" interaction-prompt="none"
+              camera-orbit="-35deg 65deg auto" min-camera-orbit="auto auto 5%" max-camera-orbit="auto auto 400%">
+</model-viewer>
+<div id="scan"></div><div id="sweep"></div><div id="base"></div><div id="label"></div>
+<div id="err">Modello non disponibile</div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const mv = document.getElementById("mv");
+  const holo = q.get("holo") === "1";
+  const sources = [q.get("src"), q.get("src2")].filter(Boolean);
+  const labels = [q.get("label") || "", q.get("label2") || ""];
+  let current = 0;
+
+  function hologram() {
+    if (!holo || !mv.model) return;
+    for (const m of mv.model.materials) {
+      try {
+        m.pbrMetallicRoughness.setBaseColorFactor([0.30, 0.85, 1.0, 0.38]);
+        m.pbrMetallicRoughness.setMetallicFactor(0.1);
+        m.pbrMetallicRoughness.setRoughnessFactor(0.25);
+        m.setEmissiveFactor([0.10, 0.55, 0.85]);
+        m.setAlphaMode("BLEND");
+        m.setDoubleSided(true);
+      } catch (e) { /* materiale senza queste proprietà: si lascia com'è */ }
+    }
+  }
+
+  function show(i) {
+    current = i;
+    mv.src = sources[i];
+    document.getElementById("label").textContent = labels[i] || "";
+  }
+
+  if (holo) {
+    document.body.classList.add("holo");
+    mv.setAttribute("auto-rotate", "");
+    mv.setAttribute("auto-rotate-delay", "0");
+    mv.setAttribute("rotation-per-second", "18deg");
+    mv.setAttribute("shadow-intensity", "0");
+    mv.setAttribute("exposure", "1.4");
+    mv.setAttribute("camera-orbit", "0deg 80deg auto");
+  }
+  mv.addEventListener("load", hologram);
+  mv.addEventListener("error", () => { document.getElementById("err").style.display = "block"; });
+  if (sources.length) show(0);
+
+  // dall'app (evaluateJavascript)
+  window.resetView = () => { mv.cameraOrbit = holo ? "0deg 80deg auto" : "-35deg 65deg auto";
+                             mv.fieldOfView = "auto"; mv.jumpCameraToGoal(); };
+  window.toggleModel = () => { if (sources.length > 1) show((current + 1) % sources.length); return current; };
+  window.showModel = (i) => { if (i >= 0 && i < sources.length && i !== current) show(i); return current; };
+</script>
+</body>
+</html>

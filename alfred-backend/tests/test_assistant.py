@@ -440,7 +440,7 @@ async def test_briefing_text_senza_google(tmp_path):
     await store.update_profile("u", {"name": "Valerio"})
     data = await BriefingBuilder(store, None, FakeWeather()).build("u", "sera", "Europe/Rome")
     text = briefing_text(data)
-    assert "Valerio" in text and "Meteo di domani a Roma" in text and "Agenda di domani: non configurato" in text
+    assert "«signore»" in text and "Meteo di domani a Roma" in text and "Agenda di domani: non configurato" in text
     await store.close()
 
 

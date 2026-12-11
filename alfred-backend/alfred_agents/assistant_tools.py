@@ -73,10 +73,37 @@ def _fmt_when(start: datetime | date, end: datetime | date) -> str:
     return f"{start:%d/%m/%Y} (tutto il giorno)" if start == end else f"{start:%d/%m} → {end:%d/%m} (tutto il giorno)"
 
 
-def _propose(kind: str, title: str, summary: str, execute, details: list[str], on_cancel=None, agent: str = "") -> str:
+async def _propose(kind: str, title: str, summary: str, execute, details: list[str], on_cancel=None,
+                   agent: str = "", facts: dict | None = None, ttl_s: float | None = None) -> str:
+    """Prepara un'azione da confermare. Se l'utente ha dato un'AUTORIZZAZIONE PERMANENTE che la copre
+    (autonomy.py), la esegue subito, la scrive nel registro e lo dice; altrimenti mostra la card di conferma."""
     t = _turn()
-    act = _actions.propose(t.user_id, kind, title, summary, execute, details=details, on_cancel=on_cancel, agent=agent)
+    from . import autonomy
+    auto = autonomy._autonomy
+    if auto is not None:
+        rule = await auto.check(t.user_id, kind, {"title": title, **(facts or {})},
+                                from_trigger=bool(getattr(t, "from_trigger", False)))
+        if rule is not None:
+            try:
+                result = await execute()
+            except Exception as e:  # noqa: BLE001
+                log.exception("Azione automatica %s fallita", kind)
+                result = {"status": "failed", "message": f"Non è andata a buon fine: {type(e).__name__}"}
+            source = "regola" if getattr(t, "from_trigger", False) else "auto"
+            lid = await auto.record(t.user_id, kind, title, summary, source, result, rule.id)
+            t.auto_actions.append({"logId": lid, "kind": kind, "title": title, "ruleId": rule.id, **{
+                k: v for k, v in result.items() if k in ("status", "message", "url")},
+                "canUndo": bool(result.get("undo"))})
+            if result.get("status") == "failed":
+                t.refused_actions.append(title)
+                return f"Ho provato a farlo da solo (autorizzazione n° {rule.id}) ma è fallito: {result.get('message')}"
+            return (f"FATTO da solo grazie all'autorizzazione permanente n° {rule.id}: {result.get('message')}. "
+                    f"È nel registro (#{lid})" + (", si può annullare." if result.get("undo") else ".") +
+                    " Dillo all'utente in breve.")
+    act = _actions.propose(t.user_id, kind, title, summary, execute, details=details, on_cancel=on_cancel, agent=agent,
+                           ttl_s=ttl_s)
     t.proposals.append(P.envelope(P.ACTION_PROPOSAL, act.to_payload()))
+    t.pending_actions.append(title)
     return ("Proposta mostrata all'utente: serve la sua conferma con un tocco nell'app. NON dire che è già fatto; "
             "di' che basta confermare.")
 
@@ -201,10 +228,11 @@ async def propose_calendar_event(title: str, day: str, start_time: str | None = 
 
     async def execute():
         ev = await _google.calendar.create(user, body)
-        return {"status": "done", "message": f"Aggiunto in calendario: {title}", "url": ev.get("htmlLink")}
+        return {"status": "done", "message": f"Aggiunto in calendario: {title}", "url": ev.get("htmlLink"),
+                "undo": {"type": "calendar.event", "eventId": ev.get("id"), "title": title} if ev.get("id") else None}
 
     details = [_fmt_when(start, end)] + ([f"Luogo: {location}"] if location else [])
-    return _propose("calendar.create", f"Nuovo evento: {title}", f"{title} · {_fmt_when(start, end)}", execute,
+    return await _propose("calendar.create", f"Nuovo evento: {title}", f"{title} · {_fmt_when(start, end)}", execute,
                     details, agent="Agenda")
 
 
@@ -268,7 +296,7 @@ async def propose_calendar_change(event_id: str, new_day: str | None = None, new
                            f"Nuovo luogo: {new_location}" if new_location else "") if x]
     if ev.get("attendees"):
         details.append(f"L'evento ha {len(ev['attendees'])} invitati: Google li avviserà secondo le sue impostazioni")
-    return _propose("calendar.update", f"Modifica: {title}", f"{title} · " + "; ".join(details), execute, details,
+    return await _propose("calendar.update", f"Modifica: {title}", f"{title} · " + "; ".join(details), execute, details,
                     agent="Agenda")
 
 
@@ -292,7 +320,7 @@ async def propose_calendar_delete(event_id: str) -> str:
         await _google.calendar.delete(user, event_id)
         return {"status": "done", "message": f"Evento cancellato: {title}"}
 
-    return _propose("calendar.delete", f"Cancella: {title}", f"{title} · {when[:16].replace('T', ' ')}", execute,
+    return await _propose("calendar.delete", f"Cancella: {title}", f"{title} · {when[:16].replace('T', ' ')}", execute,
                     [f"Quando: {when[:16].replace('T', ' ')}"], agent="Agenda")
 
 
@@ -421,8 +449,9 @@ async def propose_email(to: str, subject: str, body: str, reply_to_message_id: s
     preview = body if len(body) <= 600 else body[:600] + "…"
     details = [f"A: {', '.join(recipients)}"] + ([f"Cc: {', '.join(cc_list)}"] if cc_list else []) + \
               [f"Oggetto: {subject}", preview, "Se annulli, la bozza resta in Gmail."]
-    return _propose("email.send", f"Invia email a {recipients[0]}", f"{subject} → {', '.join(recipients)}",
-                    execute, details, on_cancel=on_cancel, agent="Comunicazioni")
+    return await _propose("email.send", f"Invia email a {recipients[0]}", f"{subject} → {', '.join(recipients)}",
+                          execute, details, on_cancel=on_cancel, agent="Comunicazioni",
+                          facts={"recipients": recipients + cc_list})
 
 
 @tool
@@ -471,7 +500,7 @@ async def propose_unsubscribe(sender_email: str) -> str:
         async with httpx.AsyncClient() as http:
             return await unsubscribe(http, _google.gmail, uid, s)
 
-    return _propose("email.unsubscribe", f"Disiscriviti da {s.name}", f"{s.name} <{s.key}>", execute,
+    return await _propose("email.unsubscribe", f"Disiscriviti da {s.name}", f"{s.name} <{s.key}>", execute,
                     [f"Ultimi 90 giorni: {s.received} email, {s.read} lette, {s.dropped} scartate senza aprirle",
                      "Usa la disiscrizione standard indicata dal mittente"], agent="Comunicazioni")
 

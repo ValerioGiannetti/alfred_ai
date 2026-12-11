@@ -36,6 +36,23 @@ object MsgType {
     const val BODY_REQUEST = "body.request"
     const val BODY_UPDATE = "body.update"
     const val BODY_DATA = "body.data"
+    const val CAD_PROGRESS = "cad.progress"
+    const val USAGE_REQUEST = "usage.request"
+    const val USAGE_DATA = "usage.data"
+    // autonomia: autorizzazioni permanenti, registro con annulla, regole «quando… allora…», lezioni notturne
+    const val AUTONOMY_REQUEST = "autonomy.request"
+    const val AUTONOMY_DATA = "autonomy.data"
+    const val AUTONOMY_UNDO = "autonomy.undo"
+    const val AUTONOMY_RULE = "autonomy.rule"
+    const val TRIGGER_UPDATE = "trigger.update"
+    const val LESSON_UPDATE = "lesson.update"
+    const val AUTONOMY_DONE = "autonomy.done"
+    const val AUTONOMY_RESULT = "autonomy.result"
+    const val BODYSCAN_RUN = "bodyscan.run"
+    const val BODYSCAN_LIST = "bodyscan.list"
+    const val BODYSCAN_DELETE = "bodyscan.delete"
+    const val BODYSCAN_RESULT = "bodyscan.result"
+    const val BODYSCAN_DATA = "bodyscan.data"
     const val CHAT_HISTORY_REQUEST = "chat.history.request"
     const val CHAT_HISTORY = "chat.history"
     const val CHAT_CLEAR = "chat.clear"
@@ -111,6 +128,9 @@ object MsgType {
     const val DEVICE_REGISTERED = "device.registered"
     const val PLAN_DELETED = "plan.deleted"
     const val STUDY_DATA = "study.data"
+    const val STUDY_SESSION = "study.session"
+    const val STUDY_REPORT = "study.report"
+    const val STUDY_PDF = "study.pdf"
     const val PROJECTS_DATA = "projects.data"
     const val DOCUMENTS_DATA = "documents.data"
     const val DOCUMENTS_REMINDER = "documents.reminder"
@@ -811,10 +831,91 @@ data class StudyPath(
     @SerialName("next_review") val nextReview: String? = null,
     /** Tutte le schede del percorso (per vederle ed eliminarle). */
     @SerialName("card_list") val cardList: List<StudyCardItem> = emptyList(),
+    /** Esercizi aperti e quiz della scheda di esercizi; quanti da ripassare oggi e quanti sbagliati. */
+    val exercises: Int = 0,
+    val quizzes: Int = 0,
+    @SerialName("ex_due") val exDue: Int = 0,
+    @SerialName("ex_wrong") val exWrong: Int = 0,
+    /** Lezioni scritte dal Tutor, una per tappa. */
+    val lessons: List<StudyLesson> = emptyList(),
+    /** Ultime sessioni di ripasso finite (rapporti senza i punti chiave). */
+    val sessions: List<StudyReport> = emptyList(),
 )
 
 @Serializable
-data class StudyCardItem(val id: Long, val front: String, val back: String, val box: Int = 1, val due: String? = null)
+data class StudyCardItem(
+    val id: Long, val front: String, val back: String, val box: Int = 1, val due: String? = null,
+    @SerialName("topic_idx") val topicIdx: Int? = null,
+)
+
+@Serializable
+data class StudyLesson(
+    @SerialName("topic_idx") val topicIdx: Int,
+    val body: String,
+    @SerialName("key_points") val keyPoints: List<String> = emptyList(),
+    val sources: List<String> = emptyList(),
+)
+
+/** Una domanda della modalità ripasso: scheda (card), quiz a scelta multipla (quiz) o esercizio aperto (open). */
+@Serializable
+data class StudyItem(
+    val type: String,
+    val id: Long,
+    val pathId: Long? = null,
+    val subject: String = "",
+    val topicIdx: Int? = null,
+    val front: String? = null,
+    val back: String? = null,
+    val box: Int? = null,
+    val question: String? = null,
+    val options: List<String>? = null,
+    val answerIndex: Int? = null,
+    val solution: String? = null,
+    val explanation: String? = null,
+    val difficulty: Int? = null,
+)
+
+@Serializable
+data class StudySession(
+    val sessionId: Long,
+    val pathId: Long? = null,
+    val mode: String,
+    val items: List<StudyItem> = emptyList(),
+    val timeLimitS: Int? = null,
+)
+
+@Serializable
+data class ReportTopic(
+    val idx: Int? = null,
+    val title: String,
+    val correct: Int = 0,
+    val total: Int = 0,
+    val keyPoints: List<String> = emptyList(),
+)
+
+@Serializable
+data class StudyReport(
+    val sessionId: Long,
+    val pathId: Long? = null,
+    val mode: String,
+    val total: Int = 0,
+    val correct: Int = 0,
+    val unanswered: Int = 0,
+    val percent: Int = 0,
+    val grade: Double? = null,
+    val topics: List<ReportTopic> = emptyList(),
+    val weak: List<ReportTopic> = emptyList(),
+)
+
+/** PDF dello Studio pronto (dispensa del corso o scheda di esercizi): si scarica da /files/study/{pathId}.pdf. */
+@Serializable
+data class StudyPdf(
+    val pathId: Long,
+    val kind: String = "corso",
+    val solutions: Boolean = true,
+    val topics: List<Int> = emptyList(),
+    val title: String = "",
+)
 
 @Serializable
 data class StudyCard(
@@ -827,11 +928,17 @@ data class StudyCard(
 )
 
 @Serializable
-data class StudyData(val paths: List<StudyPath> = emptyList(), val due: List<StudyCard> = emptyList())
+data class StudyData(
+    val paths: List<StudyPath> = emptyList(),
+    val due: List<StudyCard> = emptyList(),
+    val modes: Map<String, String> = emptyMap(),
+)
 
 /**
  * Client → server. op: review (cardId, correct, finished) | topic (pathId, idx, status) | archive (pathId)
- * | delete (pathId) | topic_delete (pathId, idx) | card_delete (cardId). Le eliminazioni sono definitive.
+ * | delete (pathId) | topic_delete (pathId, idx) | card_delete (cardId) | exercise_delete (exerciseId)
+ * | session_start (pathId?, mode, topics?, limit?) | answer (sessionId, item, itemId, correct)
+ * | session_finish (sessionId). Le eliminazioni sono definitive.
  */
 @Serializable
 data class StudyUpdate(
@@ -842,6 +949,13 @@ data class StudyUpdate(
     val pathId: Long? = null,
     val idx: Int? = null,
     val status: String? = null,
+    val exerciseId: Long? = null,
+    val mode: String? = null,
+    val topics: List<Int>? = null,
+    val limit: Int? = null,
+    val sessionId: Long? = null,
+    val item: String? = null,
+    val itemId: Long? = null,
 )
 
 // ---------- documenti personali: solo app ↔ server, mai verso i modelli ----------
@@ -1047,8 +1161,43 @@ data class Project(
     val notes: List<ProjectNote> = emptyList(),
     /** Disegni: schema a blocchi, collegamenti, viste quotate. */
     val drawings: List<ProjectDrawing> = emptyList(),
+    /** Modelli 3D (CAD): tavola PNG, GLB per il visore, STL e STEP, scaricati dal server quando servono. */
+    val models: List<ProjectModel> = emptyList(),
+    /** Circuiti stampati (progetti KiCad) nati dallo schema dei collegamenti. */
+    val pcbs: List<ProjectPcb> = emptyList(),
     /** Cartella del progetto sul server, relativa a "progetti/" (null se il server non scrive i file). */
     val folder: String? = null,
+)
+
+/** Modello 3D del laboratorio dell'Officina. I file si scaricano da /files/cad/{id}/{nome}. */
+@Serializable
+data class ProjectModel(
+    val id: Long,
+    val name: String,
+    val title: String,
+    val material: String = "pla",
+    val version: Int = 1,
+    val updated: Long = 0,
+    /** es. tavola.png, modello.glb, assieme.step, guscio.stl, modello.py */
+    val files: List<String> = emptyList(),
+    /** ingombro totale [x, y, z] in mm */
+    val size: List<Double>? = null,
+    /** massa totale in grammi */
+    val mass: Double? = null,
+    val parts: List<ModelPart> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    /** cartella nel progetto sul server, es. "cad/capsula" */
+    val folder: String? = null,
+)
+
+@Serializable
+data class ModelPart(
+    val name: String,
+    val mass: Double? = null,
+    val color: String? = null,
+    val size: List<Double>? = null,
+    /** orientamento consigliato per la stampa */
+    val orientation: String? = null,
 )
 
 /** Disegno del progetto, generato dal server in SVG. */
@@ -1069,7 +1218,7 @@ data class ProjectsData(val projects: List<Project> = emptyList())
 
 /**
  * Client → server. op: step (projectId, idx, done) | part (projectId, partId, status) | status (projectId, status)
- * | delete (projectId) | part_delete / step_delete / note_delete / drawing_delete (projectId, itemId).
+ * | delete (projectId) | part_delete / step_delete / note_delete / drawing_delete / cad_delete (projectId, itemId).
  */
 @Serializable
 data class ProjectUpdate(
@@ -1148,3 +1297,254 @@ data class ResearchList(val researches: List<ResearchItem> = emptyList())
 
 @Serializable
 data class ResearchRef(val id: Long, val op: String? = null)
+
+// ---------- scansione del corpo (Personal Trainer): foto + misure → composizione, obiettivo, avatar 3D ----------
+
+@Serializable
+data class BodyScanRun(
+    /** JPEG in base64: fronte obbligatoria, lato facoltativa. Restano solo sul server dell'utente. */
+    val front: String? = null,
+    val side: String? = null,
+    /** m | f */
+    val sex: String,
+    val age: Int,
+    val heightCm: Float,
+    val weightKg: Float,
+    val waistCm: Float? = null,
+    val neckCm: Float? = null,
+    val hipCm: Float? = null,
+    /** sedentario | leggero | moderato | intenso | molto_intenso */
+    val activity: String = "moderato",
+    /** dimagrire | massa | ricomposizione | mantenimento */
+    val goal: String = "ricomposizione",
+    val trainingYears: Float = 0f,
+    /** Grasso % da bilancia impedenziometrica, se c'è. */
+    val biaBf: Float? = null,
+    /** Scansione 3D: 12–48 fotogrammi JPEG (base64) di un giro completo a 360°, telefono fermo. */
+    val frames: List<String>? = null,
+)
+
+@Serializable
+data class BodyScan3D(
+    /** cpu | gpu */
+    val motore: String? = null,
+    val fotogrammi: Int? = null,
+    val fotogrammi_del_giro: Int? = null,
+    val altezza_ricostruita_cm: Float? = null,
+    val circonferenze_sagoma_cm: Map<String, Float> = emptyMap(),
+    val nota: String? = null,
+)
+
+@Serializable
+data class BodyPlan(
+    val obiettivo: String? = null,
+    val grasso_obiettivo_percento: Float? = null,
+    val peso_obiettivo_kg: Float? = null,
+    val grasso_da_perdere_kg: Float? = null,
+    val muscolo_al_mese_kg: Float? = null,
+    val muscolo_obiettivo_kg: Float? = null,
+    val calorie_giorno: Int? = null,
+    val ritmo_kg_settimana: Float? = null,
+    val settimane_stimate: Int? = null,
+    val proteine_g_giorno: Int? = null,
+    val nota: String? = null,
+)
+
+@Serializable
+data class BodyVision(
+    val sviluppo_muscolare: Map<String, String> = emptyMap(),
+    val postura: List<String> = emptyList(),
+    val priorita_allenamento: List<String> = emptyList(),
+    val qualita_foto: String? = null,
+)
+
+@Serializable
+data class BodyScan(
+    val id: Long,
+    val created: Long,
+    /** avatar_oggi.glb, avatar_obiettivo.glb, confronto.png, foto_fronte.jpg, foto_lato.jpg */
+    val files: List<String> = emptyList(),
+    val bodyFat: Float? = null,
+    val fatKg: Float? = null,
+    val leanKg: Float? = null,
+    val bmi: Float? = null,
+    val tdee: Int? = null,
+    val plan: BodyPlan? = null,
+    val warnings: List<String> = emptyList(),
+    val vision: BodyVision? = null,
+    /** Differenze dalla scansione precedente: peso_kg, vita_cm, grasso_percento, massa_magra_kg… */
+    val delta: Map<String, Float>? = null,
+    /** Presente se c'è l'avatar ricostruito dal video (avatar_reale.glb, avatar_reale_obiettivo.glb). */
+    val scan3d: BodyScan3D? = null,
+)
+
+@Serializable
+data class BodyScanResult(val scan: BodyScan, val text: String = "")
+
+@Serializable
+data class BodyScanData(val scans: List<BodyScan> = emptyList())
+
+@Serializable
+data class BodyScanDelete(val id: Long? = null)
+
+/** Costruzione di un modello 3D dell'Officina, in diretta. stage: building | done | failed */
+@Serializable
+data class CadProgress(
+    val stage: String,
+    val projectId: Long,
+    val projectTitle: String = "",
+    val name: String = "",
+    val title: String = "",
+    val cadId: Long? = null,
+    val version: Int? = null,
+    val parts: List<String> = emptyList(),
+    val error: String? = null,
+)
+
+// ---------- consumi dei modelli AI (contatore del server) ----------
+
+@Serializable
+data class UsageRequest(val days: Int = 30, val onlyMe: Boolean = false)
+
+@Serializable
+data class UsageRow(
+    val agent: String? = null,
+    val label: String? = null,
+    val provider: String? = null,
+    val model: String? = null,
+    val day: String? = null,
+    val user_id: String? = null,
+    val calls: Int = 0,
+    val errors: Int = 0,
+    val tokensIn: Long = 0,
+    val tokensOut: Long = 0,
+    val seconds: Double = 0.0,
+    val gpuSeconds: Double = 0.0,
+    val cost: Double = 0.0,
+)
+
+@Serializable
+data class UsageData(
+    val days: Int = 30,
+    val total: Double = 0.0,
+    val perMonth: Double = 0.0,
+    val calls: Int = 0,
+    val tokensIn: Long = 0,
+    val tokensOut: Long = 0,
+    val gpuSeconds: Double = 0.0,
+    val byAgent: List<UsageRow> = emptyList(),
+    val byProvider: List<UsageRow> = emptyList(),
+    val byDay: List<UsageRow> = emptyList(),
+    val byUser: List<UsageRow> = emptyList(),
+    val unknownPrices: List<String> = emptyList(),
+    val note: String = "",
+)
+
+// ---------- autonomia ----------
+
+@Serializable
+data class AutonomyRule(
+    val id: Long,
+    val kind: String,
+    val label: String = "",
+    val description: String = "",
+    val enabled: Boolean = true,
+    val maxPerDay: Int = 5,
+    val expires: Long? = null,
+    val fromTriggers: Boolean = false,
+)
+
+@Serializable
+data class AutonomyLogItem(
+    val id: Long,
+    val ts: Long,
+    val kind: String,
+    val title: String,
+    val summary: String? = null,
+    val source: String = "",          // auto | confermata | regola
+    val ruleId: Long? = null,
+    val status: String = "done",
+    val message: String? = null,
+    val canUndo: Boolean = false,
+    val undone: Boolean = false,
+)
+
+@Serializable
+data class TriggerRule(
+    val id: Long,
+    val name: String,
+    val event: String,
+    val action: String,
+    val text: String = "",
+    val description: String = "",
+    val enabled: Boolean = true,
+    val maxPerDay: Int = 5,
+    val lastFired: Long? = null,
+    val firedCount: Int = 0,
+)
+
+@Serializable
+data class TriggerRun(val triggerId: Long, val name: String, val ts: Long, val ok: Boolean = true, val note: String? = null)
+
+@Serializable
+data class Lesson(
+    val id: Long,
+    val target: String,
+    val label: String = "",
+    val text: String,
+    val status: String,             // proposed | approved
+    val cases: Int = 1,
+)
+
+@Serializable
+data class ReviewReport(val text: String = "", val cases: Int = 0, val seeds: Int = 0)
+
+@Serializable
+data class AutonomyData(
+    val rules: List<AutonomyRule> = emptyList(),
+    val log: List<AutonomyLogItem> = emptyList(),
+    val triggers: List<TriggerRule> = emptyList(),
+    val triggerLog: List<TriggerRun> = emptyList(),
+    val lessons: List<Lesson>? = null,          // null = non sei amministratore
+    val review: ReviewReport? = null,
+)
+
+/** Azione fatta da sola grazie a un'autorizzazione: card in chat con "Annulla". */
+@Serializable
+data class AutonomyDone(
+    val logId: Long,
+    val kind: String = "",
+    val title: String = "",
+    val ruleId: Long? = null,
+    val status: String = "done",
+    val message: String? = null,
+    val url: String? = null,
+    val canUndo: Boolean = false,
+)
+
+@Serializable
+data class AutonomyResult(val ok: Boolean = true, val message: String = "")
+
+@Serializable
+data class AutonomyUndo(val logId: Long)
+
+@Serializable
+data class AutonomyToggle(val id: Long, val enabled: Boolean? = null, val delete: Boolean? = null)
+
+@Serializable
+data class LessonUpdate(val id: Long, val action: String)   // reject | forget
+
+@Serializable
+data class ProjectPcb(
+    val id: Long,
+    val name: String,
+    val title: String = "",
+    val version: Int = 1,
+    val updated: Long = 0,
+    /** [larghezza, altezza] in mm */
+    val size: List<Double>? = null,
+    val parts: Int = 0,
+    val nets: Int = 0,
+    val warnings: List<String> = emptyList(),
+    val folder: String = "",
+)

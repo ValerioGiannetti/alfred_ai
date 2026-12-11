@@ -270,6 +270,7 @@ class DevOps:
         self.docker = docker or Docker()
         self.github = github or GitHub()
         self.admins = {a.replace("/", "_", 1) for a in _csv("DEVOPS_ADMINS")}
+        self.on_problem = None
         self.domains = _csv("DEVOPS_DOMAINS")
         self.allow_restart = os.getenv("DEVOPS_ALLOW_RESTART", "false").lower() == "true"
         self.caddy = os.getenv("DEVOPS_CADDY_CONTAINER", "")
@@ -279,6 +280,7 @@ class DevOps:
         self._certs: dict[str, int | None] = {}
         self._task: asyncio.Task | None = None
         self.notify = None                     # async (user_id, title, body)
+        self.secrets = None                    # SecretsAudit (impostato all'avvio)
         # container che l'utente ha fermato apposta ("non controllare più X"): niente allarmi né briefing
         self.ignore_file = Path(os.getenv("DEVOPS_IGNORE_FILE") or
                                 Path(os.getenv("ALFRED_DB_PATH", "alfred.db")).resolve().parent / "devops_ignored.json")
@@ -323,6 +325,11 @@ class DevOps:
         for d, days in (await self.certs()).items():
             if days is not None and days < 10:
                 out.append(f"il certificato HTTPS di {d} scade tra {days} giorni")
+        if self.secrets is not None:
+            try:
+                out += await self.secrets.problems(self.docker)
+            except Exception as e:  # noqa: BLE001
+                log.info("Controllo delle chiavi non riuscito: %s", e)
         return out
 
     async def caddy_container(self) -> dict | None:
@@ -364,6 +371,13 @@ class DevOps:
         new = [p for k, p in keys.items() if k not in self.active]
         solved = [p for k, p in self.active.items() if k not in keys]
         self.active = keys
+        if self.on_problem:   # regole «quando il server ha un problema…» (triggers.py)
+            for uid in self.admins:
+                for prob in new:
+                    try:
+                        await self.on_problem(uid, prob)
+                    except Exception:  # noqa: BLE001
+                        log.exception("Regole sul server: evento non gestito")
         if self.notify:
             for uid in self.admins:
                 if new:
@@ -541,8 +555,8 @@ async def propose_container_restart(container: str) -> str:
         except (PermissionError, httpx.HTTPError) as e:
             return {"status": "failed", "message": f"Riavvio non riuscito: {e}"}
 
-    return at._propose("server.restart", f"Riavvia {name}", f"{name} · {c['status']}", execute,
-                       ["Interrompe il servizio per qualche secondo"], agent="DevOps")
+    return await at._propose("server.restart", f"Riavvia {name}", f"{name} · {c['status']}", execute,
+                             ["Interrompe il servizio per qualche secondo"], agent="DevOps", facts={"container": name})
 
 
 class WatchInput(BaseModel):
@@ -572,5 +586,36 @@ async def container_watch(container: str, watch: bool) -> str:
             if not watch else f"Riprendo a controllare {name}.")
 
 
+@tool
+async def secrets_audit(scan_logs: bool = True) -> str:
+    """Controllo delle chiavi (API key, token, segreti): quali sono configurate, da quanti giorni non si cambiano,
+    quali sono segnate come esposte e se qualcuna compare nei log dei container. Non mostra mai le chiavi."""
+    if (err := _check()):
+        return err
+    if _devops.secrets is None:
+        return "Controllo delle chiavi non attivo."
+    from .secrets_audit import report_text
+    return report_text(await _devops.secrets.report(_devops.docker if scan_logs else None, force_scan=scan_logs))
+
+
+class ExposedInput(BaseModel):
+    keys: list[str] = Field(description="Chiavi esposte, per nome (GROQ_API_KEY) o per servizio (Groq, Google, Qdrant)")
+
+
+@tool(args_schema=ExposedInput)
+async def secrets_mark_exposed(keys: list[str]) -> str:
+    """Segna come ESPOSTE le chiavi attuali (incollate in una chat, in un repository, in un'email…): Alfred lo
+    ricorda e avvisa finché non vengono sostituite. Usalo quando l'utente dice che una chiave è finita in giro."""
+    if (err := _check()):
+        return err
+    if _devops.secrets is None:
+        return "Controllo delle chiavi non attivo."
+    done = await _devops.secrets.mark_exposed(keys)
+    if not done:
+        return "Nessuna di queste chiavi è configurata: controlla i nomi (es. GROQ_API_KEY, Groq, Qdrant)."
+    return ("Segnate come esposte: " + ", ".join(done) + ". Ti avviso finché non le sostituisci; la guida per "
+            "cambiarle è in docs/CHIAVI.md.")
+
+
 DEVOPS_TOOLS = [container_watch, server_status, container_logs, tls_certificates, rejected_requests, github_overview,
-                propose_container_restart]
+                propose_container_restart, secrets_audit, secrets_mark_exposed]

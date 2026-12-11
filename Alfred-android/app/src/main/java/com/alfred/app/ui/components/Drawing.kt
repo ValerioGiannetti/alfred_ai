@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -114,10 +115,19 @@ fun DrawingViewer(d: ProjectDrawing, onClose: () -> Unit, onDelete: () -> Unit) 
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var confirm by remember { mutableStateOf(false) }
+    var holo by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.White)) {
+        Box(Modifier.fillMaxSize().background(if (holo) HoloDark else Color.White)) {
             if (file == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Orange)
+            else if (holo) androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 48.dp),
+                factory = { ctx ->
+                    viewerWebView(ctx, file.parentFile!!, "holo2d.html?src=/modelli/${file.name}" +
+                        "&title=${android.net.Uri.encode(d.title)}&kind=${d.kind}", HoloDark) {}
+                },
+                onRelease = { it.destroy() },
+            )
             else AsyncImage(
                 // più grande dello schermo: resta nitido quando ingrandisci
                 model = request(context, file, 3000),
@@ -144,12 +154,16 @@ fun DrawingViewer(d: ProjectDrawing, onClose: () -> Unit, onDelete: () -> Unit) 
                 IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Chiudi") }
                 Text(d.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f))
+                IconButton(enabled = file != null, onClick = { holo = !holo }) {
+                    Icon(Icons.Outlined.ViewInAr, "Ologramma",
+                        tint = if (holo) HoloCyan else TextSecondary)
+                }
                 IconButton(enabled = file != null, onClick = {
                     file?.let { f -> scope.launch { share(context, d, f) } }
                 }) { Icon(Icons.Outlined.Share, "Condividi come immagine") }
                 IconButton(onClick = { confirm = true }) { Icon(Icons.Outlined.DeleteOutline, "Elimina", tint = Danger) }
             }
-            Text(
+            if (!holo) Text(
                 d.file?.let { "Sul server: $it · pizzica per ingrandire" } ?: "Pizzica per ingrandire",
                 style = MaterialTheme.typography.bodySmall, color = TextSecondary,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),

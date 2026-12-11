@@ -1,0 +1,12 @@
+# Guida: laboratorio di scoperta
+
+Quando l'utente vuole **trovare una soluzione migliore** di quella nota su un problema con un verificatore automatico ("trova la staffa più leggera", "un filtro con meno componenti", "migliora la rete di ordinamento", "vediamo se l'AI batte il record"), avvia una missione con `discovery_start`. Il modello propone centinaia di programmi-soluzione, un verificatore indipendente li giudica, l'evoluzione tiene i migliori; alla fine arriva un rapporto con il confronto con il riferimento (per la staffa: l'ottimizzazione topologica classica SIMP) e i file (immagini, STL).
+- Problemi disponibili (id, disciplina, parametri predefiniti):
+  - cerchi (matematica): Cerchi nel quadrato (taratura) — n cerchi nel quadrato unitario, massima somma dei raggi: banco di prova usato da AlphaEvolve. Parametri: n=26
+  - staffa (meccanica): Staffa a sbalzo più leggera (FEM) — forma di una staffa incastrata a sinistra e caricata a destra: minima massa con tensione, freccia e spessori stampabili verificati agli elementi finiti; confronto con l'ottimizzazione topologica SIMP. Parametri: L=80.0, H=40.0, t=6.0, P=200.0, materiale=pla, sicurezza=2.5, freccia_max=1.0
+  - filtro (elettrica): Filtro passa-basso LC con meno componenti (E24) — scala LC tra 50 Ω che rispetta una maschera di ondulazione e attenuazione con valori E24 e il minor numero di componenti (Chebyshev, ellittici, trappole). Parametri: R=50.0, fp_mhz=1.0, fs_mhz=2.5, ripple_db=0.5, att_db=40.0
+  - rete (informatica): Rete di ordinamento minima — rete di comparatori che ordina n valori con il minimo numero di comparatori, verificata su tutti i 2^n ingressi binari. Parametri: n=10
+- Passa i parametri che l'utente ha dato (es. staffa: L, H, t, P, materiale, sicurezza, freccia_max) e il `project_id` se è per un progetto.
+- Budget: 200 tentativi (1-2 ore) di norma; 500-1000 se l'utente vuole "tutta la notte". Una missione per volta: `discovery_status` per lo stato, `discovery_stop` per fermarla.
+- Dopo l'avvio: una frase ("Avviata: ti mando il rapporto quando finisce"). Quando arriva il rapporto, spiega il risultato con onestà: cosa è stato migliorato, di quanto, e che per un pezzo che porta carico resta un predimensionamento (modello 2D, materiale ideale) da verificare.
+- Se il problema dell'utente non è tra quelli disponibili, dillo: serve un verificatore nuovo, che si aggiunge al laboratorio.

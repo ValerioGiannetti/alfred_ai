@@ -25,7 +25,8 @@ from alfred_training.ws import handle_workout_session
 
 from . import protocol as P
 from .graph import RESET
-from .plans import ExpertOut, PlanOut, apply_update, effective_start, new_plan_id, plan_digest, to_app_plan
+from .plans import (DAYS, ExpertOut, PlanOut, apply_update, effective_start, move_day, new_plan_id, next_date,
+                    norm_day, plan_digest, session_time, to_app_plan)
 from .store import profile_text
 from .tools import Turn, current_turn
 
@@ -55,6 +56,22 @@ class Connection:
         except Exception:
             self.open = False
             return False
+
+
+class _BackgroundConn(Connection):
+    """Connessione finta per il lavoro in background (regole, revisione): non ha un telefono suo, quindi
+    Hub.reply consegna ai telefoni collegati dell'utente o mette in coda."""
+
+    def __init__(self, user):
+        super().__init__(self._nothing, user, device="background")
+        self.open = False
+
+    @staticmethod
+    async def _nothing(_text: str) -> None:
+        return None
+
+    async def send(self, env: dict) -> bool:
+        return False
 
 
 class Hub:
@@ -145,6 +162,48 @@ def _traces_on(svc) -> bool:
     return t is not None and getattr(t, "enabled", True)
 
 
+_DONE_CLAIM = re.compile(r"\b(?:(?:è|sono|ho|l'ho|li ho|la ho)\s+(?:stat[oaie]\s+)?)?(?:eliminat|cancellat|rimoss|"
+                         r"inviat|spedit|prenotat|riavviat|aggiunt[oaie] (?:al|in) calendario|fatto)\w*",
+                         re.I)
+
+
+def honest_reply(text: str, turn) -> str:
+    """Il modello a volte dice "fatto" quando l'azione aspetta ancora la conferma (o è stata rifiutata).
+    Se succede, la risposta lo dice chiaramente: l'utente non deve credere fatta una cosa che non lo è."""
+    if not text or not _DONE_CLAIM.search(text):
+        return text
+    pending = getattr(turn, "pending_actions", None) or []
+    refused = getattr(turn, "refused_actions", None) or []
+    if pending and not re.search(r"conferm", text, re.I):
+        return (text.rstrip() + "\n\n⚠️ Non è ancora fatto: conferma «" + "», «".join(pending)
+                + "» con un tocco sulla card qui sotto.")
+    if refused and not pending:
+        return (text.rstrip() + "\n\n⚠️ In realtà non ho cancellato nulla: per eliminare scrivimi esplicitamente "
+                "«elimina …» con il nome.")
+    return text
+
+
+def _f(v):
+    try:
+        return float(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _scan_list(rows: list[dict]) -> list[dict]:
+    """Per l'app: numeri e nomi dei file (si scaricano da /files/body/{id}/{file})."""
+    out = []
+    for r in rows:
+        res = r["result"]
+        out.append({"id": r["id"], "created": r["created"], "measures": r["measures"], "files": r["files"],
+                    "bodyFat": res.get("grasso_percento"), "fatKg": res.get("massa_grassa_kg"),
+                    "leanKg": res.get("massa_magra_kg"), "bmi": res.get("bmi"), "tdee": res.get("fabbisogno_kcal"),
+                    "plan": res.get("piano"), "warnings": res.get("avvisi", []),
+                    "circumferences": res.get("circonferenze_cm"), "vision": r.get("vision"),
+                    "delta": res.get("rispetto_alla_scansione_precedente"), "scan3d": res.get("scansione_3d")})
+    return out
+
+
 class AlfredService:
     def __init__(self, settings, store, memory, registry, brain, graph, concierge=None, food_analyzer=None,
                  *, google=None, actions=None, briefing=None, fcm=None, household=None, trips=None, products=None,
@@ -157,6 +216,11 @@ class AlfredService:
         self.graph = graph
         self.concierge = concierge
         self.food = food_analyzer
+        self.bodyscans = None        # BodyStore, impostato all'avvio
+        self.autonomy = None         # autorizzazioni permanenti + registro (autonomy.py)
+        self.triggers = None         # regole «quando… allora…» (triggers.py)
+        self.review = None           # revisione notturna (review.py)
+        self.body_vision = None      # async (immagini) -> dict, riusa la visione delle foto del cibo
         self.google = google
         self.actions = actions
         self.briefing = briefing
@@ -247,6 +311,12 @@ class AlfredService:
             self._spawn(self.on_workout(conn, env))
         elif t == P.FOOD_ANALYZE:
             self._spawn(self.on_food(conn, env))
+        elif t == P.USAGE_REQUEST:
+            self._spawn(self.on_usage(conn, env))
+        elif t in (P.AUTONOMY_REQUEST, P.AUTONOMY_UNDO, P.AUTONOMY_RULE, P.TRIGGER_UPDATE, P.LESSON_UPDATE):
+            self._spawn(self.on_autonomy(conn, env))
+        elif t in (P.BODYSCAN_RUN, P.BODYSCAN_LIST, P.BODYSCAN_DELETE):
+            self._spawn(self.on_bodyscan(conn, env))
         elif t.startswith(P.CONCIERGE_PREFIX):
             self._spawn(self.on_concierge(conn, env))
         elif t in (P.ACTION_CONFIRM, P.ACTION_CANCEL):
@@ -335,14 +405,15 @@ class AlfredService:
             reply = "\n".join(r["message"] for r in results if r.get("message"))
             self._spawn(self._learn(user.id, text, reply))
 
-    async def _run_turn(self, conn: Connection, text: str, msg_id: str | None, voice: bool):
+    async def _run_turn(self, conn: Connection, text: str, msg_id: str | None, voice: bool,
+                        from_trigger: bool = False):
         user = conn.user
         profile = await self.store.profile(user.id)
         ctx, domain_ctx = await self._context(user.id, profile, text, voice)
         turn = Turn(user_id=user.id, profile=profile, default_city=self.s.default_city,
                     tz=await self.store.timezone(user.id, self.s.timezone),
                     location=(await self.store.settings(user.id)).get("location"), household=user.family_id,
-                    user_text=text)
+                    user_text=text, from_trigger=from_trigger)
         token = current_turn.set(turn)
         results: list[dict] = []
         try:
@@ -374,8 +445,15 @@ class AlfredService:
                          "senza elenchi né simboli. Breve vale SOLO per la risposta parlata: il lavoro lo fai per "
                          "intero come per un messaggio scritto (salvare codice e file dei progetti, creare eventi, "
                          "aggiornare liste e piani con i tool). Non leggere codice né percorsi di file: di' cosa hai "
-                         "salvato e dove in parole semplici (es. \"il firmware è nella cartella del progetto\").")
+                         "salvato e dove in parole semplici (es. \"il firmware è nella cartella del progetto\"). È una "
+                         "conversazione parlata che continua: tono naturale, come chi parla in cuffia, senza saluti a "
+                         "ogni risposta e senza chiudere con \"posso fare altro?\" (l'utente può continuare a parlare "
+                         "senza ridire Alfred). Notizie o elenchi lunghi: le 3 più importanti in una frase ciascuna, poi "
+                         "offri di approfondire una. Se la domanda dipende dalla risposta precedente (\"e domani?\", "
+                         "\"la seconda\"), collegala alla cronologia.")
         parts.append("## Profilo dell'utente\n" + profile_text(profile))
+        from .skills import address_line
+        parts.append("## Come rivolgerti\n" + address_line(profile))
         loc = (await self.store.settings(user_id)).get("location")
         if loc and loc.get("city"):
             age_min = max(0, int((now.timestamp() * 1000 - int(loc.get("ts") or 0)) / 60000))
@@ -469,8 +547,14 @@ class AlfredService:
                 if env:
                     plan_envs.append(env)
             if r.get("message"):
+                shown = honest_reply(r["message"], turn)
+                if shown != r["message"] and self.traces is not None and r.get("trace"):
+                    try:   # per la revisione notturna: aveva detto "fatto" senza esserlo
+                        await self.traces.mark_signal(conn.user.id, r["id"], "overclaim")
+                    except Exception:  # noqa: BLE001
+                        log.exception("Segnale overclaim non salvato")
                 await self.hub.reply(conn, P.envelope(P.CHAT_REPLY, {
-                    "text": r["message"], "agent": r["label"], "replyTo": msg_id,
+                    "text": shown, "agent": r["label"], "replyTo": msg_id,
                     "rateable": _traces_on(self) and bool(r.get("trace"))}, r.get("id")))
         if turn.cards:
             await self.hub.reply(conn, P.envelope(P.CONCIERGE_CARDS, {"cards": turn.cards, "city": turn.card_city}))
@@ -484,6 +568,8 @@ class AlfredService:
             self.overview.invalidate(conn.user.id)
         if turn.shopping_changed and self.household is not None:
             await self.hub.broadcast_family(conn.user.family_id, await self._shopping_env(conn.user.family_id))
+        if turn.study_pdf is not None:      # il Tutor ha preparato il PDF del corso o una scheda di esercizi
+            await self.hub.reply(conn, P.envelope(P.STUDY_PDF, turn.study_pdf))
         if turn.study_changed and self.study is not None:
             await self.hub.broadcast(conn.user.id, await self._study_env(conn))
         if turn.projects_changed and self.projects is not None:
@@ -492,8 +578,14 @@ class AlfredService:
             await self.hub.broadcast_family(conn.user.family_id, await self._pantry_env(conn.user.family_id))
         if turn.trips_changed and self.trips is not None:
             await self.hub.broadcast_family(conn.user.family_id, await self._trips_env(conn))
-        for env in turn.proposals:  # proposte di prenotazione: l'utente conferma con un tocco
-            await self.hub.reply(conn, env, durable=False)
+        for a in turn.auto_actions:   # fatte da sole grazie a un'autorizzazione: card con "Annulla"
+            await self.hub.reply(conn, P.envelope(P.AUTONOMY_DONE, a))
+        if turn.auto_actions and self.autonomy is not None:
+            if self.overview is not None:
+                self.overview.invalidate(conn.user.id)
+            await self.hub.broadcast(conn.user.id, await self._autonomy_env(conn.user.id))
+        for env in turn.proposals:  # proposte da confermare con un tocco: in coda se il telefono si è scollegato
+            await self.hub.reply(conn, env)                # (la card mostra la scadenza; scaduta, non esegue)
         for env in plan_envs:  # i piani vanno a tutti i telefoni dell'utente
             await self.hub.broadcast(conn.user.id, env)
 
@@ -501,13 +593,31 @@ class AlfredService:
         profile = await self.store.profile(user_id)
         weight = profile.get("weight_kg")
         if out.plan_action == "update":
+            if domain == "training":
+                await self.revert_temp_moves(user_id)    # prima rimetti a posto gli spostamenti già scaduti
             base = (await self.store.current_plan(user_id, domain, "active")
                     or await self.store.current_plan(user_id, domain, "proposed"))
             if base is not None:
-                plan = apply_update(PlanOut(**base["source"]), out)
+                before = PlanOut(**base["source"])
+                plan = apply_update(before, out)
+                source = plan.model_dump()
+                temp = list(base["source"].get("_temp_moves") or [])
+                if out.move_days:
+                    today = datetime.now(ZoneInfo(await self.store.timezone(user_id, self.s.timezone))).date()
+                    old = {norm_day(d.day): d for d in before.days}
+                    for mv in out.move_days:
+                        a, b = norm_day(mv.from_day), norm_day(mv.to_day)
+                        if mv.only_this_week and a and b:
+                            # dopo la sessione spostata la scheda torna com'era: si rifà lo scambio al contrario
+                            last = max(next_date(a, today), next_date(b, today))
+                            temp.append({"from": b, "to": a, "time": session_time(old.get(a)),
+                                         "time_back": session_time(old.get(b)),
+                                         "revert_on": (last + timedelta(days=1)).isoformat()})
+                if temp:
+                    source["_temp_moves"] = temp
                 # stesso id: se il programma è attivo l'app aggiorna i contenuti senza chiedere conferma
                 app = to_app_plan(plan, domain, base["id"], base["status"], weight)
-                await self.store.save_plan(user_id, domain, base["id"], base["status"], plan.model_dump(), app)
+                await self.store.save_plan(user_id, domain, base["id"], base["status"], source, app)
                 return P.envelope(P.PLAN_DATA, app)
             if out.plan is None:
                 log.warning("Update senza programma esistente per %s/%s", user_id, domain)
@@ -520,6 +630,49 @@ class AlfredService:
         app = to_app_plan(out.plan, domain, plan_id, "proposed", weight)
         await self.store.save_plan(user_id, domain, plan_id, "proposed", out.plan.model_dump(), app)
         return P.envelope(P.PLAN_DATA, app)
+
+    async def revert_temp_moves(self, user_id: str, today: date | None = None) -> bool:
+        """Spostamenti "solo per questa settimana": passato il giorno della sessione, la scheda torna com'era e
+        l'app riceve il programma aggiornato. Ritorna True se ha cambiato qualcosa."""
+        base = await self.store.current_plan(user_id, "training", "active")
+        moves = (base or {}).get("source", {}).get("_temp_moves") or []
+        if not moves:
+            return False
+        today = today or datetime.now(ZoneInfo(await self.store.timezone(user_id, self.s.timezone))).date()
+        due = [m for m in moves if m["revert_on"] <= today.isoformat()]
+        if not due:
+            return False
+        plan = PlanOut(**base["source"])
+        by_day = {norm_day(d.day): d for d in plan.days}
+        for m in due:
+            move_day(by_day, m["from"], m["to"], m.get("time"))
+            if m.get("time_back") and m["from"] != m["to"]:   # la sessione tornata al suo posto riprende il suo orario
+                move_day(by_day, m["from"], m["from"], m["time_back"])
+        plan.days = [by_day[d] for d in DAYS if d in by_day]
+        source = plan.model_dump()
+        rest = [m for m in moves if m not in due]
+        if rest:
+            source["_temp_moves"] = rest
+        profile = await self.store.profile(user_id)
+        app = to_app_plan(plan, "training", base["id"], base["status"], profile.get("weight_kg"))
+        await self.store.save_plan(user_id, "training", base["id"], base["status"], source, app)
+        await self.hub.broadcast(user_id, P.envelope(P.PLAN_DATA, app))
+        if self.overview is not None:
+            self.overview.invalidate(user_id)
+        log.info("Scheda di %s: rimessi a posto %d spostamenti temporanei", user_id, len(due))
+        return True
+
+    async def revert_all_temp_moves(self) -> int:
+        """Per il controllo periodico: tutti gli utenti con spostamenti temporanei."""
+        cur = await self.store.db.execute("SELECT DISTINCT user_id FROM plans WHERE domain='training' AND "
+                                          "status='active' AND source LIKE '%_temp_moves%'")
+        n = 0
+        for (uid,) in await cur.fetchall():
+            try:
+                n += int(await self.revert_temp_moves(uid))
+            except Exception:  # noqa: BLE001
+                log.exception("Spostamenti temporanei non ripristinati per %s", uid)
+        return n
 
     async def _learn(self, user_id: str, text: str, reply: str) -> None:
         try:
@@ -555,6 +708,8 @@ class AlfredService:
             return
         uid = conn.user.id
         if not p.get("regenerate"):
+            if domain == "training":
+                await self.revert_temp_moves(uid)
             plan = (await self.store.current_plan(uid, domain, "active")
                     or await self.store.current_plan(uid, domain, "proposed"))
             if plan:
@@ -704,11 +859,30 @@ class AlfredService:
                 ok = await self.study.delete_topic(uid, int(p["pathId"]), int(p["idx"]))
             elif op == "card_delete":
                 ok = await self.study.delete_card(uid, int(p["cardId"]))
+            elif op == "exercise_delete":
+                ok = await self.study.delete_exercise(uid, int(p["exerciseId"]))
+            elif op == "session_start":      # modalità ripasso: oggi | tutto | errori | esame
+                topics = [int(x) for x in p.get("topics") or []] or None
+                sess = await self.study.start_session(uid, int(p["pathId"]) if p.get("pathId") else None,
+                                                      str(p.get("mode") or "oggi"), today, topics,
+                                                      int(p["limit"]) if p.get("limit") else None)
+                await conn.send(P.envelope(P.STUDY_SESSION, sess))
+                return
+            elif op == "answer":
+                ok = await self.study.answer(uid, int(p["sessionId"]), str(p["item"]), int(p["itemId"]),
+                                             bool(p.get("correct")), today)
+                if ok:
+                    return
+            elif op == "session_finish":
+                rep = await self.study.finish_session(uid, int(p["sessionId"]))
+                ok = rep is not None
+                if ok:
+                    await conn.send(P.envelope(P.STUDY_REPORT, rep))
             else:
                 await conn.send(P.error("Operazione non valida", "bad_request", "study"))
                 return
         except (KeyError, TypeError, ValueError):
-            await conn.send(P.error("Dati non validi", "bad_request", "study"))
+            await conn.send(P.error("Dati non validi o percorso non trovato", "bad_request", "study"))
             return
         if not ok:
             await conn.send(P.error("Non trovato", "not_found", "study"))
@@ -763,7 +937,7 @@ class AlfredService:
                 ok = await self.projects.set_status(uid, pid, str(p["status"]))
             elif op == "delete":           # l'app ha già chiesto conferma
                 ok = await self.projects.delete(uid, pid)
-            elif op in ("part_delete", "step_delete", "note_delete", "drawing_delete"):
+            elif op in ("part_delete", "step_delete", "note_delete", "drawing_delete", "cad_delete", "pcb_delete"):
                 what = op.split("_")[0]
                 ok = await self.projects.delete_item(uid, pid, what, int(p["itemId"]))
             else:
@@ -1039,13 +1213,18 @@ class AlfredService:
                     self.overview.invalidate(conn.user.id)
                 await self.store.log_event(conn.user.id, "action.done", {"kind": act.kind, "title": act.title,
                                                                           "status": result.get("status")})
+                if self.autonomy is not None:   # registro: anche le azioni confermate, con l'annullamento
+                    lid = await self.autonomy.record(conn.user.id, act.kind, act.title, act.summary, "confermata",
+                                                     result)
+                    result = {**result, "logId": lid, "canUndo": bool(result.get("undo"))}
             else:
                 act = await self.actions.cancel(pid, conn.user.id)
                 result = {"status": "cancelled", "message": "Annullato" + (
                     ": la bozza resta in Gmail" if act.kind == "email.send" else "")}
         except ConsentError as e:
             result = {"status": "failed", "message": str(e)}
-        await self.hub.reply(conn, P.envelope(P.ACTION_RESULT, {"proposalId": pid, **result}))
+        await self.hub.reply(conn, P.envelope(P.ACTION_RESULT, {"proposalId": pid, **{
+            k: v for k, v in result.items() if k != "undo"}}))
 
     # ------------------------------------------------------------------ Google
     async def on_google(self, conn: Connection, env: dict) -> None:
@@ -1238,6 +1417,132 @@ class AlfredService:
         if path:
             await self.researches.update(r["id"], file_path=path)
         return path
+
+    async def deliver_discovery(self, uid: str, run: dict, text: str) -> None:
+        """Missione di scoperta finita: notifica, messaggio in chat e in cronologia (per poterne parlare)."""
+        from langchain_core.messages import AIMessage
+        title = "🧪 Scoperta conclusa" if run.get("status") == "done" else "🧪 Scoperta interrotta"
+        pushed = await self.push(uid, title, text.split("\n")[1] if "\n" in text else text, tag="discovery")
+        env = P.envelope(P.CHAT_REPLY, {"text": text, "agent": "Laboratorio", "pushed": pushed, "notify": True})
+        await self.hub.broadcast(uid, env)
+        try:
+            await self.graph.aupdate_state({"configurable": {"thread_id": uid}},
+                                           {"messages": [AIMessage(content=text + "\n\n" + (run.get("report") or "")[:5000],
+                                                                   name="officina", id=env["id"],
+                                                                   additional_kwargs={"ts": env["ts"]})]},
+                                           as_node="finish")
+        except Exception:  # noqa: BLE001
+            log.exception("Scoperta non salvata nella cronologia")
+
+    # ------------------------------------------------------------------ autonomia
+    async def _autonomy_env(self, uid: str) -> dict:
+        d = await self.autonomy.data(uid) if self.autonomy is not None else {"rules": [], "log": []}
+        if self.triggers is not None:
+            d["triggers"] = await self.triggers.list(uid)
+            d["triggerLog"] = await self.triggers.recent(uid)
+        if self.review is not None and (not self.review.admins or uid in self.review.admins):
+            d["lessons"] = [x for x in await self.review.lessons() if x["status"] in ("proposed", "approved")]
+            d["review"] = await self.review.last()
+        return P.envelope(P.AUTONOMY_DATA, d)
+
+    async def on_autonomy(self, conn: Connection, env: dict) -> None:
+        uid, t, p = conn.user.id, env["type"], env.get("payload") or {}
+        msg, ok = None, True
+        try:
+            if t == P.AUTONOMY_UNDO and self.autonomy is not None:
+                msg = await self.autonomy.undo(uid, int(p["logId"]))
+                if self.overview is not None:
+                    self.overview.invalidate(uid)
+            elif t == P.AUTONOMY_RULE and self.autonomy is not None:
+                rid = int(p["id"])
+                ok = await (self.autonomy.revoke(uid, rid) if p.get("delete") else
+                            self.autonomy.set_enabled(uid, rid, bool(p.get("enabled"))))
+                msg = "Autorizzazione aggiornata" if ok else "Autorizzazione non trovata"
+            elif t == P.TRIGGER_UPDATE and self.triggers is not None:
+                tid = int(p["id"])
+                ok = await (self.triggers.delete(uid, tid) if p.get("delete") else
+                            self.triggers.set_enabled(uid, tid, bool(p.get("enabled"))))
+                msg = "Regola aggiornata" if ok else "Regola non trovata"
+            elif t == P.LESSON_UPDATE and self.review is not None:
+                if self.review.admins and uid not in self.review.admins:
+                    ok, msg = False, "Riservato agli amministratori"
+                elif p.get("action") == "forget":
+                    ok = await self.review.forget(int(p["id"]))
+                    msg = "Lezione tolta" if ok else "Lezione non trovata"
+                else:
+                    ok = await self.review.decide(int(p["id"]), False)
+                    msg = "Lezione scartata" if ok else "Lezione non trovata"
+        except (KeyError, TypeError, ValueError):
+            await conn.send(P.error("Dati non validi", "bad_request", t))
+            return
+        if msg is not None:
+            await conn.send(P.envelope(P.AUTONOMY_RESULT, {"ok": ok, "message": msg}))
+        await conn.send(await self._autonomy_env(uid))
+
+    async def notify_user(self, uid: str, title: str, text: str, tag: str = "trigger") -> None:
+        """Avviso nato da una regola: push + messaggio in chat (in coda se il telefono è scollegato)."""
+        pushed = await self.push(uid, title, text[:180], tag=tag)
+        env = P.envelope(P.CHAT_REPLY, {"text": f"**{title}**\n{text}", "agent": "Alfred", "pushed": pushed,
+                                         "notify": True})
+        await self.hub.broadcast(uid, env)
+
+    async def run_trigger(self, rule: dict, instruction: str, data: dict) -> str:
+        """Regola «quando… allora…» con azione 'ask': Alfred lavora in background come se l'utente gli avesse
+        scritto. Le azioni che escono chiedono conferma (turn.from_trigger), salvo autorizzazioni per le regole."""
+        from .auth import User
+        from .triggers import event_text
+        user = User(family_id=rule["familyId"], member_id=rule["memberId"])
+        conn = _BackgroundConn(user)
+        text = (f"[Regola automatica n° {rule['id']} «{rule['name']}», partita da sola] {instruction}\n\n"
+                + event_text(rule["event"], data))
+        async with self.user_locks[user.id]:
+            results, turn = await self._run_turn(conn, text, None, voice=False, from_trigger=True)
+            await self._save_traces(user.id, text, results)
+            await self._deliver(conn, results, turn, None)
+        reply = next((r["message"] for r in results if r.get("message")), "")
+        await self.push(user.id, "⚡ " + rule["name"], (reply or "Fatto")[:180], tag="trigger")
+        bits = [f"{len(turn.proposals)} da confermare"] if turn.proposals else []
+        bits += [f"{len(turn.auto_actions)} fatte da sole"] if turn.auto_actions else []
+        return "eseguita" + (f" ({', '.join(bits)})" if bits else "")
+
+    async def review_deliver(self, uid: str, text: str) -> None:
+        await self.notify_user(uid, "🌙 Revisione notturna", text.split("\n", 1)[1] if "\n" in text else text,
+                               tag="review")
+
+    async def review_propose(self, uid: str, lesson: dict) -> None:
+        """Card per approvare una lezione della revisione notturna, fuori da un turno di chat (valida 24 ore)."""
+        from .auth import User
+        from .review import propose_lesson
+        fam, _, member = uid.partition("_")
+        turn = Turn(user_id=uid, profile={}, default_city=self.s.default_city, tz=self.s.timezone, household=fam,
+                    user_text="")
+        token = current_turn.set(turn)
+        try:
+            await propose_lesson(lesson)
+        finally:
+            current_turn.reset(token)
+        conn = _BackgroundConn(User(family_id=fam, member_id=member))
+        for env in turn.proposals:
+            await self.hub.reply(conn, env)
+
+    async def usage_report(self, uid: str, days: int = 30, only_me: bool = False) -> dict:
+        from .usage import METER
+        r = await METER.report(max(1, min(int(days or 30), 365)), uid if only_me else None)
+        labels = {n: s.label for n, s in self.registry.skills.items()}
+        labels.update({"smistamento": "Smistamento e memoria", "formattazione": "Formattazione dei piani",
+                       "scoperta": "Laboratorio di scoperta", "altro": "Ricerche e altro",
+                       self.registry.orchestrator_name: "Alfred (chat)"})
+        for a in r.get("byAgent", []):
+            a["label"] = labels.get(a["agent"], a["agent"])
+        return r
+
+    async def on_usage(self, conn: Connection, env: dict) -> None:
+        p = env.get("payload") or {}
+        r = await self.usage_report(conn.user.id, p.get("days") or 30, bool(p.get("onlyMe")))
+        await conn.send(P.envelope(P.USAGE_DATA, r))
+
+    async def cad_progress(self, uid: str, payload: dict) -> None:
+        await self.hub.broadcast(uid, P.envelope(P.CAD_PROGRESS, payload))
 
     async def research_progress(self, uid: str, r: dict) -> None:
         from .research import ResearchStore
@@ -1461,6 +1766,87 @@ class AlfredService:
             return
         reply = await handle_food_analyze(env, self.food)
         await self.hub.reply(conn, reply)
+
+    async def on_bodyscan(self, conn: Connection, env: dict) -> None:
+        """Scansione del corpo: foto + misure → numeri, obiettivi e avatar; storico per i confronti."""
+        import asyncio as _aio
+        from .body import scan as bs
+        from .body.assess import Measures
+        uid, t, p = conn.user.id, env["type"], env.get("payload") or {}
+        store = self.bodyscans
+        if store is None:
+            await self.hub.reply(conn, P.error("Scansione del corpo non attiva", "unavailable", "bodyscan"))
+            return
+        if t == P.BODYSCAN_DELETE:
+            n = await store.delete(uid, int(p["id"]) if p.get("id") is not None else None)
+            log.info("Scansioni del corpo cancellate per %s: %d", uid, n)
+        if t in (P.BODYSCAN_LIST, P.BODYSCAN_DELETE):
+            await conn.send(P.envelope(P.BODYSCAN_DATA, {"scans": _scan_list(await store.list(uid))}))
+            return
+        try:
+            m = Measures(sex=str(p.get("sex") or "").lower()[:1], age=int(p.get("age") or 0),
+                         height_cm=float(p.get("heightCm") or 0), weight_kg=float(p.get("weightKg") or 0),
+                         waist_cm=_f(p.get("waistCm")), neck_cm=_f(p.get("neckCm")), hip_cm=_f(p.get("hipCm")),
+                         activity=str(p.get("activity") or "moderato"), goal=str(p.get("goal") or "ricomposizione"),
+                         training_years=float(p.get("trainingYears") or 0), bia_bf=_f(p.get("biaBf")))
+            problems = m.check()
+            if problems:
+                raise ValueError("; ".join(problems))
+            photos, images = {}, []
+            for key in ("front", "side"):
+                if p.get(key):
+                    data, b64 = await _aio.to_thread(bs.shrink_jpeg, p[key])
+                    photos[f"foto_{'fronte' if key == 'front' else 'lato'}.jpg"] = data
+                    images.append((b64, "image/jpeg"))
+            # scansione 3D dal video a 360°: GPU se configurata, altrimenti CPU del server
+            recon = None
+            frames_b64 = [f for f in (p.get("frames") or []) if isinstance(f, str)][:48]
+            if frames_b64:
+                recon = await self._reconstruct_body(frames_b64, m.height_cm)
+                if not images:                      # foto per la visione: il primo fotogramma e uno di lato
+                    n = recon["info"].get("fotogrammi_del_giro") or len(frames_b64)
+                    for name, idx in (("foto_fronte.jpg", 0), ("foto_lato.jpg", max(1, n // 4))):
+                        data, b64 = await _aio.to_thread(bs.shrink_jpeg, frames_b64[min(idx, len(frames_b64) - 1)])
+                        photos[name] = data
+                        images.append((b64, "image/jpeg"))
+            vision = None
+            if images and self.body_vision is not None:
+                vision = await self.body_vision(images)
+            previous = await store.latest(uid)
+            res, files = await _aio.to_thread(bs.run_scan, m, vision, previous)
+            if recon is not None:
+                files.update(await _aio.to_thread(bs.real_avatar_files, recon, res))
+            files.update(photos)
+            measures = {k: v for k, v in m.__dict__.items() if k not in ("notes", "visual_bf")}
+            sid = await store.add(uid, measures, vision, res, files)
+            # il profilo si aggiorna con peso e altezza (e il sesso, se mancava)
+            await self.store.update_profile(uid, {"weight_kg": m.weight_kg, "height_cm": int(round(m.height_cm))})
+            text = bs.summary(res, vision)
+            scan = _scan_list([s for s in await store.list(uid, 1)])[0]
+            await self.hub.reply(conn, P.envelope(P.BODYSCAN_RESULT, {"scan": scan, "text": text,
+                                                                        "replyTo": env.get("id")}))
+            log.info("Scansione del corpo %s per %s", sid, uid)
+        except (ValueError, TypeError) as e:
+            await self.hub.reply(conn, P.error(str(e) if p.get("frames") else f"Dati non validi: {e}", "invalid",
+                                               "bodyscan"))
+        except Exception:
+            log.exception("Scansione del corpo fallita")
+            await self.hub.reply(conn, P.error("Scansione non riuscita, riprova", "failed", "bodyscan"))
+
+    async def _reconstruct_body(self, frames_b64: list[str], height_cm: float) -> dict:
+        import asyncio as _aio
+        from .body import capture
+        s = self.s
+        if s.body_gpu_url and s.body_gpu_token:
+            from .body.gpu import remote_reconstruct
+            recon = await remote_reconstruct(s.body_gpu_url, s.body_gpu_token, frames_b64, height_cm,
+                                             timeout=s.body_gpu_timeout)
+            if recon is not None:
+                return recon
+        frames = await _aio.to_thread(capture.decode_frames, frames_b64)
+        recon = await _aio.to_thread(capture.reconstruct, frames, height_cm)
+        recon["info"]["motore"] = "cpu"
+        return recon
 
     async def on_workout(self, conn: Connection, env: dict) -> None:
         uid = conn.user.id

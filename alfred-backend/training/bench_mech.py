@@ -25,13 +25,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from alfred_agents.experts import tools as T  # noqa: E402
-from alfred_agents.experts.problems import generate  # noqa: E402
-from alfred_agents.experts.verify import check_answer  # noqa: E402
+from alfred_agents.experts import catalog  # noqa: E402
 
-SYSTEM = ("Sei l'ingegnere meccanico di Alfred. Risolvi il problema: dati, ipotesi, formule, calcoli con le unità, "
-          "verifica dell'ordine di grandezza. Rispondi in italiano e chiudi con una riga 'Risposta: <numero> <unità>'.")
-TOOLS = {t.name: t for t in T.MECH_TOOLS if t.name not in ("library_search", "library_status")}
+DOMAIN = catalog.get("meccanica")
+SYSTEM = DOMAIN.system
+TOOLS = {t.name: t for t in DOMAIN.tools if t.name not in ("library_search", "library_status")}
+
+
+def set_domain(name: str) -> None:
+    global DOMAIN, SYSTEM, TOOLS
+    DOMAIN = catalog.get(name)
+    SYSTEM = DOMAIN.system
+    TOOLS = {t.name: t for t in DOMAIN.tools if t.name not in ("library_search", "library_status")}
 
 
 def schemas() -> list[dict]:
@@ -75,10 +80,16 @@ async def run_model(client, model, problems, use_tools, concurrency):
                 text, calls = await solve(client, model, p.question, use_tools)
             except Exception as e:  # noqa: BLE001
                 text, calls = f"ERRORE: {e}", 0
-            chk = check_answer(text, p.answer, p.unit, p.rel_tol)
+            if p.kind == "codice":
+                r = await asyncio.to_thread(catalog.reward_for, p, text)
+                chk = {"ok": r >= 1.0, "parsed": catalog.extract_code(text) is not None, "value": r}
+            else:
+                from alfred_agents.experts.verify import check_answer
+                chk = check_answer(text, p.answer, p.unit, p.rel_tol)
             results.append({"id": p.id, "family": p.family, "lang": p.lang, "ok": chk["ok"], "parsed": chk["parsed"],
-                            "value": chk["value"], "expected": p.answer, "unit": p.unit, "tool_calls": calls,
-                            "seconds": round(time.time() - t0, 1), "answer_tail": text[-300:]})
+                            "value": chk["value"], "expected": None if p.kind == "codice" else p.answer,
+                            "unit": p.unit, "tool_calls": calls, "seconds": round(time.time() - t0, 1),
+                            "answer_tail": text[-300:]})
 
     await asyncio.gather(*(one(p) for p in problems))
     return results
@@ -97,6 +108,7 @@ def summarize(results: list[dict]) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--domain", default="meccanica", choices=catalog.NAMES)
     ap.add_argument("--url", required=True)
     ap.add_argument("--key", default="EMPTY")
     ap.add_argument("--models", required=True, help="nomi serviti da vLLM: il primo è il riferimento")
@@ -105,12 +117,14 @@ def main() -> None:
     ap.add_argument("--tools", action="store_true")
     ap.add_argument("--concurrency", type=int, default=8)
     ap.add_argument("--margin", type=float, default=5.0)
-    ap.add_argument("--out", default="bench_meccanica.json")
+    ap.add_argument("--out", default=None, help="predefinito: bench_<disciplina>.json")
     args = ap.parse_args()
+    set_domain(args.domain)
+    args.out = args.out or f"bench_{args.domain}.json"
 
     from openai import AsyncOpenAI
     client = AsyncOpenAI(base_url=args.url, api_key=args.key, timeout=180)
-    problems = generate(args.n, seed=args.seed, heldout=True)
+    problems = DOMAIN.generate(args.n, seed=args.seed, heldout=True)
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     report = {"n": len(problems), "strumenti": args.tools, "modelli": {}}
     for m in models:

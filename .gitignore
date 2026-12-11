@@ -1,4 +1,3 @@
-@"
 # Segreti
 .env
 .env.*
@@ -26,4 +25,14 @@ local.properties
 .idea/
 .vscode/
 *.iml
-"@ | Out-File -Encoding utf8 .gitignore
+
+# Dati locali e cache
+*.sqlite3
+*.db
+.pytest_cache/
+.ruff_cache/
+google-services.json
+
+# Segreti del backend (solo il README è su git)
+alfred-backend/secrets/*
+!alfred-backend/secrets/README.txt
