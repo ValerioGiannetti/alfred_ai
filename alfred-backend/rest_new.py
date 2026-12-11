@@ -361,7 +361,8 @@ def create_app(services=build_services) -> FastAPI:
     @app.get("/health")
     async def health():
         svc: AlfredService = app.state.alfred
-        return {"ok": True, "memory": svc.memory.enabled, "food": svc.food is not None,
+        return {"ok": True, "version": os.getenv("ALFRED_VERSION", "dev"), "memory": svc.memory.enabled,
+                "food": svc.food is not None,
                 "skills": list(svc.registry.skills)}
 
     @app.get("/oauth/google/callback", response_class=HTMLResponse)

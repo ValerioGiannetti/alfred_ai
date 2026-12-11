@@ -32,6 +32,7 @@ sympy>=1.13
 # Officina, laboratorio 3D: CAD parametrico (OpenCascade), mesh, render e GLB per il visore dell'app
 build123d>=0.9
 trimesh>=4.4
+lxml>=5.0               # export 3MF di trimesh (pacchetto di stampa)
 pillow>=10
 numpy>=1.26
 scipy>=1.11           # elementi finiti della staffa, stima di Km e Vmax
