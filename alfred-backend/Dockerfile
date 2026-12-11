@@ -31,6 +31,10 @@ RUN pip install -r requirements.txt
 # tutto il codice (il .dockerignore esclude .env, secrets/, test, venv e database)
 COPY . .
 
+# versione dell'immagine (la passa il CI/CD: es. 3.2.0-a1b2c3d), mostrata da GET /health
+ARG ALFRED_VERSION=dev
+ENV ALFRED_VERSION=${ALFRED_VERSION}
+
 # utente senza privilegi, proprietario solo di /data
 RUN useradd --create-home --uid 10001 alfred && mkdir -p /data && chown alfred:alfred /data
 USER alfred

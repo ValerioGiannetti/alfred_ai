@@ -9,7 +9,8 @@
 # Il Caddyfile resta com'è:  alfred-ai-be.duckdns.org { reverse_proxy alfred_backend:8000 }
 services:
   alfred:
-    image: valeriogiannetti/alfred_backend:${ALFRED_TAG:-2.14.0}
+    # la versione la scrive il CI/CD nel .env (ALFRED_TAG=3.2.0-a1b2c3d): non mettere un numero fisso qui
+    image: valeriogiannetti/alfred_backend:${ALFRED_TAG:-latest}
     container_name: alfred_backend
     restart: unless-stopped
     env_file: .env

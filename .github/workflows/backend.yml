@@ -1,0 +1,153 @@
+# CI/CD del backend di Alfred.
+#   - ogni push e ogni pull request che tocca alfred-backend/: test;
+#   - push su main (o "Run workflow"): immagine Docker su Docker Hub, poi aggiornamento del server via SSH,
+#     con controllo di /health e ritorno alla versione precedente se qualcosa va storto.
+#
+# Secrets da impostare (Settings → Secrets and variables → Actions):
+#   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN      token di accesso di Docker Hub (Account settings → Personal access tokens)
+#   DEPLOY_HOST                              indirizzo del server
+#   DEPLOY_USER                              utente SSH (meglio uno dedicato nel gruppo docker che root)
+#   DEPLOY_SSH_KEY                           chiave privata SSH (la pubblica va in ~/.ssh/authorized_keys sul server)
+#   DEPLOY_KNOWN_HOSTS                       facoltativo ma consigliato: output di `ssh-keyscan <server>`
+# Variables facoltative: DEPLOY_PATH (predefinita /opt/alfred_ai), DEPLOY_PORT (22), ALFRED_URL (controllo pubblico).
+# Senza i secrets i test girano lo stesso; immagine e aggiornamento vengono saltati con un avviso.
+name: Backend
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["alfred-backend/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["alfred-backend/**", ".github/workflows/backend.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}   # su main un deploy non viene mai interrotto a metà
+
+env:
+  IMAGE: valeriogiannetti/alfred_backend
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: alfred-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: alfred-backend/requirements.txt
+      - name: Librerie di sistema (CAD, font)
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libgl1 fonts-dejavu-core
+      - name: Dipendenze
+        run: pip install -r requirements.txt
+      - name: Test
+        run: python -m pytest -q -p no:cacheprovider
+
+  image:
+    needs: test
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      pushed: ${{ steps.v.outputs.pushed }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versione
+        id: v
+        env:
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          base=$(tr -d ' \n' < alfred-backend/VERSION)
+          echo "tag=${base}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "base=${base}" >> "$GITHUB_OUTPUT"
+          if [ -n "$DH_USER" ]; then echo "pushed=true" >> "$GITHUB_OUTPUT"; else
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Manca DOCKERHUB_USERNAME/DOCKERHUB_TOKEN: immagine e aggiornamento del server saltati"
+          fi
+      - uses: docker/setup-buildx-action@v3
+        if: steps.v.outputs.pushed == 'true'
+      - uses: docker/login-action@v3
+        if: steps.v.outputs.pushed == 'true'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Immagine su Docker Hub
+        if: steps.v.outputs.pushed == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: alfred-backend
+          push: true
+          build-args: ALFRED_VERSION=${{ steps.v.outputs.tag }}
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.v.outputs.tag }}
+            ${{ env.IMAGE }}:${{ steps.v.outputs.base }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: image
+    if: needs.image.outputs.pushed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production      # qui si può aggiungere un'approvazione manuale (Settings → Environments)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secrets del server
+        id: s
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -n "$HOST" ] && [ -n "$KEY" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Mancano DEPLOY_HOST/DEPLOY_SSH_KEY: immagine pubblicata ma server non aggiornato"
+          fi
+      - name: Chiave SSH
+        if: steps.s.outputs.ok == 'true'
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          else
+            echo "::warning::DEPLOY_KNOWN_HOSTS non impostato: mi fido della chiave del server alla prima connessione"
+            ssh-keyscan -p "$PORT" "$HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+      - name: Aggiornamento del server
+        if: steps.s.outputs.ok == 'true'
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER || 'root' }}
+          PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DIR: ${{ vars.DEPLOY_PATH || '/opt/alfred_ai' }}
+          TAG: ${{ needs.image.outputs.tag }}
+        run: |
+          ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes "$USER@$HOST" \
+            "bash -s -- '$TAG' '$DIR'" < alfred-backend/deploy/deploy.sh
+      - name: Controllo dall'esterno
+        if: steps.s.outputs.ok == 'true'
+        env:
+          URL: ${{ vars.ALFRED_URL || 'https://alfred-ai-be.duckdns.org' }}
+          TAG: ${{ needs.image.outputs.tag }}
+        run: |
+          for i in $(seq 1 12); do
+            v=$(curl -fsS "$URL/health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' || true)
+            [ "$v" = "$TAG" ] && { echo "Online: $URL risponde con $TAG"; exit 0; }
+            sleep 5
+          done
+          echo "::warning::$URL non risponde ancora con $TAG (il server è aggiornato: controlla Caddy o il DNS)"
+      - name: Riepilogo
+        if: always() && steps.s.outputs.ok == 'true'
+        run: echo "### Alfred ${{ needs.image.outputs.tag }} sul server" >> "$GITHUB_STEP_SUMMARY"
