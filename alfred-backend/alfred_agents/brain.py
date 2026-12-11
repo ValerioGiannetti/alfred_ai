@@ -207,6 +207,10 @@ class Brain(Protocol):
 # ---------------------------------------------------------------------------
 PROJECT_CUE = re.compile(r"\b(?:progett[oi]|officina|firmware|esp32|arduino|pcb|stampa(?:re|nte)? 3d|modell[oi] 3d|"
                          r"cad|prototip\w*|distinta base|bionny)\b", re.I)
+# chiede di VEDERE o COSTRUIRE l'oggetto (modello, disegno, ologramma, file): è lavoro dell'Officina, anche se
+# il resto della frase parla di calcoli o di prodotti esistenti
+BUILD_CUE = re.compile(r"\b(?:cad|ologramm\w*|render\w*|modell[oi] 3d|in 3d|3d|stl|step|dxf|disegn\w* (?:tecnic|quotat|cad)\w*|"
+                       r"vista quotata|crea(?:mi)? il modello|fammi vedere (?:il|l'|come)|prova(?:rlo|re)? addosso)\b", re.I)
 _BODY_CUE = re.compile(r"\b(?:corpo|scansion\w*|avatar|grass[oa]|massa magra|addominali|fisico)\b", re.I)
 _TRAINING_CUE = re.compile(r"\b(?:scheda|allenament\w*|eserciz\w*|ripetizion\w*|palestra|workout|corsa|"
                            r"programma di allenamento|massa muscolare|dimagr\w*|dieta|calori\w*|pasti?)\b", re.I)
@@ -216,13 +220,17 @@ _HEALTH = {"personal_trainer", "nutritionist"}
 def project_guard(text: str, route: "Route", experts: set[str]) -> "Route":
     """Se il messaggio parla chiaramente di un progetto e lo smistamento ha scelto solo Personal Trainer o
     Nutrizionista, il messaggio va all'Officina (o anche all'Officina, se parla davvero anche di allenamento)."""
-    if "officina" not in experts or not text or not PROJECT_CUE.search(text):
+    if "officina" not in experts or not text or not (PROJECT_CUE.search(text) or BUILD_CUE.search(text)):
         return route
     if _BODY_CUE.search(text) and not re.search(r"\bprogett", text, re.I):
         return route                     # "il mio corpo in 3D", "scansione": è il Personal Trainer
     chosen = [a.expert for a in route.assignments]
     if "officina" in chosen:
         return route
+    if BUILD_CUE.search(text) and not set(chosen) & _HEALTH:
+        # "fammi il CAD / l'ologramma degli occhiali": l'Officina lo costruisce; un ingegnere scelto resta per i calcoli
+        log.info("Smistamento corretto: modello/CAD → officina (era %s)", chosen or "alfred")
+        return Route(assignments=[*route.assignments, Assignment(expert="officina", task=text)])
     if not chosen or set(chosen) <= _HEALTH:
         keep = [a for a in route.assignments if _TRAINING_CUE.search(text)]
         log.info("Smistamento corretto: progetto → officina (era %s)", chosen or "alfred")
