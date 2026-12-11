@@ -1,5 +1,5 @@
 # CI/CD del backend di Alfred.
-#   - ogni push e ogni pull request che tocca alfred-backend/: test;
+#   - ogni pull request e ogni push su main (qualunque cartella sia cambiata): test;
 #   - push su main (o "Run workflow"): immagine Docker su Docker Hub, poi aggiornamento del server via SSH,
 #     con controllo di /health e ritorno alla versione precedente se qualcosa va storto.
 #
@@ -15,10 +15,8 @@ name: Backend
 
 on:
   push:
-    branches: ["**"]
-    paths: ["alfred-backend/**", ".github/workflows/backend.yml"]
-  pull_request:
-    paths: ["alfred-backend/**", ".github/workflows/backend.yml"]
+    branches: [main]   # su main: dopo ogni merge (e ogni push diretto)
+  pull_request:         # su ogni pull request: prima del merge
   workflow_dispatch:
 
 concurrency:

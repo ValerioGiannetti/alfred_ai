@@ -1,13 +1,18 @@
-# Compila l'app a ogni push e su richiesta (Actions → Android → Run workflow).
+# Compila l'app a ogni push e pull request, e su richiesta (Actions → Android → Run workflow).
 # Esito: verde = compila; rosso = guarda il passo "Compila" per l'errore di Kotlin. L'APK di debug resta per
 # 14 giorni negli "Artifacts" dell'esecuzione.
 name: Android
 
+# Parte su ogni pull request e dopo ogni merge su main, qualunque cartella sia cambiata (come Backend e Desktop).
 on:
   push:
-    paths: ["Alfred-android/**", ".github/workflows/android.yml"]
-  pull_request:
+    branches: [main]   # su main: dopo ogni merge (e ogni push diretto)
+  pull_request:         # su ogni pull request: prima del merge
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
