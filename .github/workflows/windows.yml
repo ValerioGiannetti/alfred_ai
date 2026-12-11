@@ -3,14 +3,17 @@
 # Questo file va nella ROOT del repo: .github/workflows/windows.yml
 name: Alfred desktop per Windows
  
+# Parte su ogni pull request e dopo ogni merge su main, qualunque cartella sia cambiata (come Android e Backend).
 on:
   push:
-    branches: [main]
-    paths:
-      - 'Alfred-desktop/**'
-      - '.github/workflows/windows.yml'
+    branches: [main]   # su main: dopo ogni merge (e ogni push diretto)
+  pull_request:         # su ogni pull request: prima del merge
   workflow_dispatch: {}        # pulsante "Run workflow" nella scheda Actions
- 
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   windows:
     runs-on: windows-latest

@@ -6,7 +6,7 @@ si aggiorna da solo. Se la nuova versione non parte, il server torna a quella di
 ## Il flusso
 
 ```
-push / pull request su alfred-backend/**
+pull request o push su main (qualunque cartella)
         │
         ▼
    test (pytest)  ──── rosso: si ferma qui
@@ -36,8 +36,9 @@ push / pull request su alfred-backend/**
 
 ### `backend.yml`
 
-- **Quando parte**: push su qualsiasi branch e pull request che toccano `alfred-backend/` o il workflow stesso;
-  a mano con «Run workflow».
+- **Quando parte**: su ogni pull request e dopo ogni merge (o push) su `main`, qualunque cartella sia cambiata;
+  a mano con «Run workflow». Lo stesso vale per i workflow Android e Desktop Windows: a ogni merge partono
+  tutti e tre (APK, backend con aggiornamento del server, installer Windows).
 - **test**: Python 3.13, le librerie di sistema per il CAD e i font DejaVu, `pip install -r requirements.txt`
   (con la cache di pip), poi `pytest`.
 - **image**: solo su `main` o a mano, e solo se ci sono i secrets di Docker Hub (senza, un avviso e niente
