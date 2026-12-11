@@ -7,8 +7,11 @@ import '../widgets/common.dart';
 
 /// Studio con il tutor: percorsi, argomenti e ripasso con le schede (ripetizione dilazionata).
 class StudyScreen extends StatefulWidget {
-  const StudyScreen({super.key, required this.st});
+  const StudyScreen({super.key, required this.st, this.openChat});
   final AlfredState st;
+
+  /// Porta alla chat (per "Riprendi da qui": il Tutor spiega l'argomento).
+  final VoidCallback? openChat;
 
   @override
   State<StudyScreen> createState() => _StudyScreenState();
@@ -177,6 +180,20 @@ class _StudyScreenState extends State<StudyScreen> {
     );
   }
 
+  /// Riprende il percorso da questo argomento: lo segna "in corso" (i precedenti restano come sono)
+  /// e chiede al Tutor di spiegarlo, in chat.
+  void _resume(Json p, Json t) {
+    final pathId = p.i('id');
+    if (t.s('status') != 'doing') {
+      st.studyUpdate({'op': 'topic', 'pathId': pathId, 'idx': t.i('idx'), 'status': 'doing'});
+    }
+    st.sendChat(
+      'Riprendiamo il percorso "${p.s('subject')}" dalla tappa ${t.i('idx')}: '
+      '"${t.s('title')}". Spiegamela dall\'inizio e alla fine fammi qualche domanda per vedere se ho capito.',
+    );
+    widget.openChat?.call();
+  }
+
   Widget _path(Json p) {
     final topics = p.objs('topics');
     final done = topics.where((t) => t.s('status') == 'done').length;
@@ -260,16 +277,20 @@ class _StudyScreenState extends State<StudyScreen> {
                 },
               ),
               title: Text(
-                '${t.i('idx') + 1}. ${t.s('title')}',
+                '${t.i('idx')}. ${t.s('title')}',
                 style: TextStyle(
                   color: t.s('status') == 'done' ? AlfredColors.muted : null,
                 ),
               ),
               subtitle: t.sn('notes') != null ? Text(t.s('notes')) : null,
+              // clic sull'argomento: si riparte da qui con il Tutor
+              onTap: () => _resume(p, t),
               trailing: PopupMenuButton<String>(
                 tooltip: 'Stato',
                 onSelected: (v) async {
-                  if (v == 'delete') {
+                  if (v == 'resume') {
+                    _resume(p, t);
+                  } else if (v == 'delete') {
                     if (await confirm(
                       context,
                       'Togliere l\'argomento?',
@@ -291,6 +312,8 @@ class _StudyScreenState extends State<StudyScreen> {
                   }
                 },
                 itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'resume', child: Text('Riprendi da qui')),
+                  PopupMenuDivider(),
                   PopupMenuItem(value: 'done', child: Text('Fatto')),
                   PopupMenuItem(value: 'doing', child: Text('In corso')),
                   PopupMenuItem(value: 'todo', child: Text('Da fare')),
