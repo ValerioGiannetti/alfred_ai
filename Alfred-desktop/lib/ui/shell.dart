@@ -136,7 +136,7 @@ class _ShellState extends State<Shell> {
       Dest.concierge => ConciergeScreen(st: st),
       Dest.trips => TripsScreen(st: st),
       Dest.documents => DocumentsScreen(st: st),
-      Dest.study => StudyScreen(st: st),
+      Dest.study => StudyScreen(st: st, openChat: () => _go(Dest.chat)),
       Dest.projects => ProjectsScreen(st: st),
       Dest.research => ResearchScreen(st: st),
       Dest.settings => SettingsScreen(st: st),
