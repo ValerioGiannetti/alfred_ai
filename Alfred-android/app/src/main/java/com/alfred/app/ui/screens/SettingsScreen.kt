@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.AutoMode
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Cloud
@@ -120,6 +121,7 @@ fun SettingsScreen(vm: MainViewModel, padding: PaddingValues) {
         AlfredVoiceSection(settings, vm)
         MyVoiceSection(settings, vm)
         AutonomySection(vm)
+        CleanupSection()
         UsageSection(vm)
         Text(
             "Alfred v${BuildConfig.VERSION_NAME}",
@@ -1369,6 +1371,21 @@ private fun AutonomySection(vm: MainViewModel) {
                 "«approva la lezione n° …».", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
     }
+}
+
+/** Pulizia del telefono: doppioni, foto simili, video grandi, download vecchi (PhoneCleanupScreen.kt). */
+@Composable
+private fun CleanupSection() {
+    var open by remember { mutableStateOf(false) }
+    Section("Pulizia del telefono", Icons.Outlined.CleaningServices) {
+        Text("Cerca doppioni, foto quasi uguali, video grandi e download vecchi. Scegli tu cosa togliere: va nel " +
+            "cestino del telefono per 30 giorni.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = { open = true }, colors = ButtonDefaults.buttonColors(containerColor = Orange)) {
+            Text("Apri la pulizia")
+        }
+    }
+    if (open) PhoneCleanupPanel(onClose = { open = false })
 }
 
 @Composable
