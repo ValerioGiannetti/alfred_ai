@@ -71,19 +71,65 @@ class Memory:
         self.enabled = True
 
     async def setup(self) -> None:
-        if not await self.client.collection_exists(self.collection):
-            await self.client.create_collection(
-                self.collection,
-                vectors_config={"dense": models.VectorParams(size=self.embedder.dim, distance=models.Distance.COSINE)},
-                sparse_vectors_config={"bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)},
-            )
-            # indici del payload PRIMA di inserire i dati
-            for key, schema in (("user_id", models.PayloadSchemaType.KEYWORD),
-                                ("domain", models.PayloadSchemaType.KEYWORD),
-                                ("kind", models.PayloadSchemaType.KEYWORD),
-                                ("ts", models.PayloadSchemaType.INTEGER)):
-                await self.client.create_payload_index(self.collection, key, schema)
-            log.info("Qdrant: creata la collection %s (dim %d)", self.collection, self.embedder.dim)
+        """Crea la collection se manca. Se esiste ma i vettori hanno un'altra dimensione (è cambiato il modello di
+        embedding, es. da MiniLM 384 a mpnet 768), non la tocca: passa a "<nome>_<dim>" e ci ricopia i ricordi
+        ricalcolando i vettori dal testo, così la memoria continua a funzionare e nulla va perso."""
+        base = self.collection
+        if not await self.client.collection_exists(base):
+            await self._create(base)
+            return
+        have = await self._dense_size(base)
+        if have is None or have == self.embedder.dim:
+            return
+        target = f"{base}_{self.embedder.dim}"
+        log.warning("Qdrant: %s ha vettori da %d ma il modello ne produce %d: uso %s", base, have,
+                    self.embedder.dim, target)
+        self.collection = target
+        if not await self.client.collection_exists(target):
+            await self._create(target)
+            n = await self._migrate(base, target)
+            log.warning("Qdrant: %d ricordi ricopiati da %s a %s con i vettori nuovi (la vecchia resta intatta)",
+                        n, base, target)
+
+    async def _create(self, name: str) -> None:
+        await self.client.create_collection(
+            name,
+            vectors_config={"dense": models.VectorParams(size=self.embedder.dim, distance=models.Distance.COSINE)},
+            sparse_vectors_config={"bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)},
+        )
+        # indici del payload PRIMA di inserire i dati
+        for key, schema in (("user_id", models.PayloadSchemaType.KEYWORD),
+                            ("domain", models.PayloadSchemaType.KEYWORD),
+                            ("kind", models.PayloadSchemaType.KEYWORD),
+                            ("ts", models.PayloadSchemaType.INTEGER)):
+            await self.client.create_payload_index(name, key, schema)
+        log.info("Qdrant: creata la collection %s (dim %d)", name, self.embedder.dim)
+
+    async def _dense_size(self, name: str) -> int | None:
+        info = await self.client.get_collection(name)
+        vectors = info.config.params.vectors
+        if isinstance(vectors, dict):
+            vp = vectors.get("dense")
+            return vp.size if vp is not None else None
+        return getattr(vectors, "size", None)
+
+    async def _migrate(self, src: str, dst: str, batch: int = 64) -> int:
+        """Ricopia tutti i punti: stesso id e payload, vettori ricalcolati dal campo "text"."""
+        n, offset = 0, None
+        while True:
+            points, offset = await self.client.scroll(src, limit=batch, offset=offset, with_payload=True,
+                                                      with_vectors=False)
+            todo = [p for p in points if str((p.payload or {}).get("text") or "").strip()]
+            if todo:
+                texts = [p.payload["text"] for p in todo]
+                dense = await self.embedder.dense(texts)
+                sparse = await self.embedder.sparse_docs(texts)
+                await self.client.upsert(dst, [models.PointStruct(id=p.id, vector={"dense": d, "bm25": sp},
+                                                                  payload=p.payload)
+                                               for p, d, sp in zip(todo, dense, sparse)])
+                n += len(todo)
+            if offset is None:
+                return n
 
     @staticmethod
     def _filter(user_id: str, domain: str | None) -> models.Filter:
@@ -125,12 +171,12 @@ class Memory:
         near = await self.client.query_points(self.collection, query=dense, using="dense",
                                               query_filter=self._filter(user_id, None), limit=1,
                                               score_threshold=DEDUPE_THRESHOLD)
-        point_id = str(near.points[0].id) if near.points else str(uuid.uuid4())
+        point_id = near.points[0].id if near.points else str(uuid.uuid4())   # l'id così com'è (uuid o numero)
         await self.client.upsert(self.collection, [models.PointStruct(
             id=point_id, vector={"dense": dense, "bm25": sparse},
             payload={"user_id": user_id, "domain": domain, "kind": kind, "text": text,
                      "ts": int(time.time() * 1000), "sensitivity": sensitivity})])
-        return point_id
+        return str(point_id)
 
     async def forget(self, user_id: str, query: str | None = None) -> int:
         """Senza query: cancella tutti i ricordi dell'utente. Con query: solo i più pertinenti."""
