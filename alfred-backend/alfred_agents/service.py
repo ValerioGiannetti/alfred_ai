@@ -1479,6 +1479,30 @@ class AlfredService:
             await conn.send(P.envelope(P.AUTONOMY_RESULT, {"ok": ok, "message": msg}))
         await conn.send(await self._autonomy_env(uid))
 
+    async def mail_alert(self, uid: str, data: dict, habits=None) -> bool:
+        """Email nuova: se è davvero importante (preventivo, fattura, contratto… con allegato o da un mittente che
+        leggi sempre) avvisa subito, di giorno. Di notte resta per il briefing del mattino."""
+        if self.google is None or not getattr(self.google, "enabled", False):
+            return False
+        from . import mail_triage as mt
+        from .mail_habits import sender_email
+        habit = "normale"
+        if habits is not None:
+            habit = (await habits.kinds(uid)).get(sender_email(data.get("from")), "normale")
+        d = await mt.digest(self.google.gmail, uid, data["id"], habit)
+        if d["triage"].score < mt.ALERT:
+            return False
+        hour = datetime.now(ZoneInfo(await self.store.timezone(uid, self.s.timezone))).hour
+        if not 7 <= hour < 22:
+            return False
+        what = d["triage"].category or "email importante"
+        text = f"{d['from']}: {d['subject']}"
+        if d.get("attachment_name"):
+            text += f" — allegato «{d['attachment_name']}»"
+        text += f"\nChieda «riassumimi l'email di {d['from'].split('<')[0].strip() or d['from']}» per i dettagli."
+        await self.notify_user(uid, f"📎 {what.capitalize()} in arrivo", text, tag="mail")
+        return True
+
     async def notify_user(self, uid: str, title: str, text: str, tag: str = "trigger") -> None:
         """Avviso nato da una regola: push + messaggio in chat (in coda se il telefono è scollegato)."""
         pushed = await self.push(uid, title, text[:180], tag=tag)

@@ -1,4 +1,4 @@
-"""Testo degli allegati email, su richiesta: PDF (pypdf), Word .docx (XML, senza librerie), testo e CSV.
+"""Testo degli allegati email: PDF (pypdf), Word .docx ed Excel .xlsx (XML, senza librerie), testo e CSV.
 
 Limiti, per costo e sicurezza: file fino a 15 MB, PDF al massimo 10 pagine per lettura, 12.000 caratteri.
 Niente macro, niente esecuzione: si estrae solo testo. Immagini e PDF scansionati non hanno testo.
@@ -66,6 +66,8 @@ def extract_text(filename: str, mime: str, data: bytes, pages: str | None = None
         root = ElementTree.fromstring(xml)
         paras = ["".join(t.text or "" for t in p.iter(f"{ns}t")) for p in root.iter(f"{ns}p")]
         return _clip("\n".join(paras)), "documento Word"
+    if name.endswith(".xlsx") or "spreadsheetml" in mime:
+        return _xlsx(data), "foglio Excel"
     if mime.startswith("text/") or name.endswith((".txt", ".csv", ".md", ".ics", ".json", ".xml")):
         for enc in ("utf-8", "latin-1"):
             try:
@@ -74,6 +76,33 @@ def extract_text(filename: str, mime: str, data: bytes, pages: str | None = None
                 continue
     if mime.startswith("image/"):
         raise AttachmentError("è un'immagine: non leggo il testo delle immagini")
-    if name.endswith((".doc", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".rar", ".p7m")):
-        raise AttachmentError("formato non supportato (leggo PDF, Word .docx e testo)")
-    raise AttachmentError("formato non supportato (leggo PDF, Word .docx e testo)")
+    raise AttachmentError("formato non supportato (leggo PDF, Word .docx, Excel .xlsx e testo)")
+
+
+def _xlsx(data: bytes) -> str:
+    """Celle dei fogli Excel come righe separate da " | " (valori, non formule)."""
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            shared: list[str] = []
+            if "xl/sharedStrings.xml" in z.namelist():
+                root = ElementTree.fromstring(z.read("xl/sharedStrings.xml"))
+                shared = ["".join(t.text or "" for t in si.iter(f"{ns}t")) for si in root.iter(f"{ns}si")]
+            sheets = sorted(n for n in z.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
+            out = []
+            for n in sheets[:5]:
+                out.append(f"[foglio {n.rsplit('sheet', 1)[1][:-4]}]")
+                for row in ElementTree.fromstring(z.read(n)).iter(f"{ns}row"):
+                    cells = []
+                    for c in row.iter(f"{ns}c"):
+                        v = c.find(f"{ns}v")
+                        txt = "".join(t.text or "" for t in c.iter(f"{ns}t")) if c.get("t") == "inlineStr" else \
+                            (v.text if v is not None else "")
+                        if c.get("t") == "s" and txt and txt.isdigit() and int(txt) < len(shared):
+                            txt = shared[int(txt)]
+                        cells.append(txt or "")
+                    if any(cells):
+                        out.append(" | ".join(cells).rstrip(" |"))
+    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
+        raise AttachmentError("foglio Excel non leggibile") from e
+    return _clip("\n".join(out))
