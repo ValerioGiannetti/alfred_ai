@@ -299,7 +299,14 @@ async def build_services():
         svc.triggers.run_ask = svc.run_trigger
         svc.triggers.notify = svc.notify_user
         triggers_mod.configure(svc.triggers)
-        habits.on_new = lambda uid, data: svc.triggers.emit(uid, "email.received", data)
+        async def _on_new_mail(uid, data):
+            # avviso subito per le email davvero importanti (mail_triage), poi le regole «quando… allora…»
+            try:
+                await svc.mail_alert(uid, data, habits)
+            except Exception:  # noqa: BLE001
+                log.exception("Avviso email importante non riuscito")
+            await svc.triggers.emit(uid, "email.received", data)
+        habits.on_new = _on_new_mail
         devops.on_problem = lambda uid, prob: svc.triggers.emit(uid, "server.problem", {
             "problem": prob, "day": time.strftime("%Y-%m-%d")})
         svc.triggers.start()
