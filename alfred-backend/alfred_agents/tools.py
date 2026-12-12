@@ -408,6 +408,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .autonomy import AUTONOMY_TOOLS
     from .triggers import TRIGGER_TOOLS
     from .review import REVIEW_TOOLS
+    from .cleanup import CLEANUP_TOOLS
     auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
     from .cad.tools import CAD_TOOLS
     from .discovery.runner import DISCOVERY_TOOLS
@@ -439,7 +440,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         # Pratiche: fonti ufficiali, scadenze (quelle di Casa), lettere inviate per email solo con conferma
         "pratiche": pw.PAPERWORK_TOOLS + [ht.home_tasks, ht.home_task_add, at.search_email, at.read_email,
                                           at.read_attachment, at.propose_email],
-        "devops": dv.DEVOPS_TOOLS + auto_tools + REVIEW_TOOLS,
+        "devops": dv.DEVOPS_TOOLS + auto_tools + REVIEW_TOOLS + CLEANUP_TOOLS,
         # Officina: progetti da costruire, con datasheet e documentazione come fonti
         # + laboratorio 3D (CAD build123d), missioni di scoperta e il calcolatore; le verifiche di resistenza vere
         # le fa l'ingegnere meccanico (il router li chiama insieme)

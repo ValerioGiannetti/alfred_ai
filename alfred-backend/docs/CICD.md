@@ -89,7 +89,10 @@ senza `build:`. Il riferimento è `deploy/docker-compose.server.yml`.
 ```
 adduser --disabled-password --gecos "" deploy
 usermod -aG docker deploy
-chown -R deploy:deploy /opt/alfred_ai          # o almeno: scrittura sul .env
+# SOLO la cartella e il .env, NON in modo ricorsivo: progetti/ e corpus/ devono restare dell'utente
+# del container (uid 10001), altrimenti Alfred non riesce più a scriverci ("Permission denied")
+chown deploy:deploy /opt/alfred_ai /opt/alfred_ai/.env /opt/alfred_ai/docker-compose.yml
+chown -R 10001:10001 /opt/alfred_ai/progetti /opt/alfred_ai/corpus
 su - deploy -c "docker login"                  # se il repository su Docker Hub è privato
 ```
 

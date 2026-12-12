@@ -348,3 +348,18 @@ def test_progetti_vanno_all_officina():
     assert project_guard("Fammi una scheda per la palestra", r("personal_trainer"), ex).assignments[0].expert \
         == "personal_trainer"
     assert [a.expert for a in project_guard("deploy del progetto", r("devops"), ex).assignments] == ["devops"]
+
+
+def test_cad_e_ologrammi_vanno_all_officina():
+    from alfred_agents.brain import Assignment, Route, project_guard
+    experts = {"officina", "meccanica", "elettrica", "personal_trainer", "nutritionist"}
+
+    def route(text, chosen):
+        r = Route(assignments=[Assignment(expert=c, task=text) for c in chosen])
+        return [a.expert for a in project_guard(text, r, experts).assignments]
+    occhiali = "Fammi il CAD e l'ologramma degli occhiali da sole con display, lenti a goccia stile Ray-Ban"
+    assert route(occhiali, []) == ["officina"]
+    assert route(occhiali, ["meccanica"]) == ["meccanica", "officina"]      # l'ingegnere resta per i calcoli
+    assert route("fammi vedere l'ologramma del bracciale", []) == ["officina"]
+    assert route("che freccia ha una trave IPE 200 lunga 4 m?", ["meccanica"]) == ["meccanica"]
+    assert route("fammi la scansione 3d del mio corpo", ["personal_trainer"]) == ["personal_trainer"]

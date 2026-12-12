@@ -272,7 +272,13 @@ private fun PathCard(
             }
             if (open) p.topics.forEach { t ->
                 TopicRow(t.idx, t.title, t.status, onStatus = { onTopic(t.idx, it) }, onDelete = { topicToDelete = t },
-                    onLesson = if (p.lessons.any { it.topicIdx == t.idx }) ({ lessonOf = t }) else null)
+                    onLesson = if (p.lessons.any { it.topicIdx == t.idx }) ({ lessonOf = t }) else null,
+                    onResume = {
+                        // si riparte da questa tappa: in corso sulla scheda, e il Tutor la spiega in chat
+                        if (t.status != "doing") onTopic(t.idx, "doing")
+                        onAsk("Riprendiamo il percorso \"${p.subject}\" dalla tappa ${t.idx}: \"${t.title}\". " +
+                            "Spiegamela dall'inizio e alla fine fammi qualche domanda per vedere se ho capito.")
+                    })
             }
             if (showCards) p.cardList.forEach { c -> CardRow(c) { onDeleteCard(c.id) } }
         }
@@ -337,6 +343,7 @@ private fun nextReview(p: StudyPath): String {
 private fun TopicRow(
     idx: Int, title: String, status: String, onStatus: (String) -> Unit, onDelete: () -> Unit,
     onLesson: (() -> Unit)? = null,
+    onResume: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -360,6 +367,9 @@ private fun TopicRow(
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (onResume != null) DropdownMenuItem(text = { Text("Riprendi da qui", color = Orange) },
+                leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = Orange) },
+                onClick = { menu = false; onResume() })
             if (onLesson != null) DropdownMenuItem(text = { Text("Leggi la lezione") }, onClick = { menu = false; onLesson() })
             listOf("done" to "Fatta", "doing" to "In corso", "todo" to "Da fare").filter { it.first != status }.forEach { (s, l) ->
                 DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; onStatus(s) })
