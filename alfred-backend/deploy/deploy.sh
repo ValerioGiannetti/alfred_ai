@@ -25,6 +25,15 @@ if ! ALFRED_TAG="$TAG" docker compose config | grep -q "image: ${IMAGE}:${TAG}";
   exit 1
 fi
 
+# le cartelle montate nel container devono essere dell'utente del container (uid 10001): un chown sbagliato
+# le rende di sola lettura per Alfred (progetti dell'Officina, corpus degli esperti)
+for d in progetti corpus; do
+  if [ -d "$d" ]; then
+    bad="$(find "$d" -maxdepth 2 ! -uid 10001 -print -quit 2>/dev/null || true)"
+    [ -z "$bad" ] || echo "::warning::$DIR/$d non è dell'utente del container (es. $bad): Alfred non potrà scriverci. Come root: chown -R 10001:10001 $DIR/$d"
+  fi
+done
+
 PREV="$(grep -E '^ALFRED_TAG=' .env | tail -1 | cut -d= -f2- || true)"
 echo "Versione attuale: ${PREV:-(nessuna)} → nuova: $TAG"
 
