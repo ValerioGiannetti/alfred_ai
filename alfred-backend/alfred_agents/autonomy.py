@@ -39,7 +39,7 @@ KINDS: dict[str, dict[str, Any]] = {
 }
 # mai autorizzabili: cancellano, pagano, danno permessi
 NEVER = ("calendar.delete", "project.delete", "study.delete", "plan.delete", "booking", "autonomy.grant",
-         "trigger.create", "skill.lesson")
+         "trigger.create", "skill.lesson", "files.delete")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS autonomy_rules (

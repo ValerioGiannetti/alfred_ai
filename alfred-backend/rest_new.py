@@ -270,6 +270,28 @@ async def build_services():
             await google.calendar.delete(uid, data["eventId"])
             return f"Tolto dal calendario: {data.get('title', 'evento')}"
         autonomy_mod.register_undo("calendar.event", _undo_event)
+        # pulizia del server: doppioni, file vecchi o orfani, con cestino (cleanup.py)
+        if settings.projects_dir:
+            from alfred_agents import cleanup as cleanup_mod
+
+            async def _project_ids():
+                from alfred_agents.project_files import ProjectFiles
+                pf = ProjectFiles(settings.projects_dir)
+                cur = await store.db.execute("SELECT user_id, id FROM projects")
+                out: dict[str, set[int]] = {}
+                for uid, pid in await cur.fetchall():
+                    out.setdefault(pf.user_dir(uid).name, set()).add(pid)
+                return out
+            cleaner = cleanup_mod.Cleanup(settings.projects_dir, _project_ids, memory=memory,
+                                          memory_base=settings.qdrant_collection)
+            cleanup_mod.configure(cleaner, lambda uid: uid in devops.admins)
+
+            async def _cleanup_alarm(text):
+                for uid in devops.admins:
+                    await svc.notify_user(uid, "🧹 Pulizia del server", text, tag="cleanup")
+            cleaner.notify = _cleanup_alarm
+            cleaner.start()
+            stack.push_async_callback(cleaner.stop)
         # regole «quando… allora…» (triggers.py): email nuove, orari, dispensa, problemi del server
         from alfred_agents import triggers as triggers_mod
         svc.triggers = triggers_mod.Triggers(store.db, household, lambda uid: store.timezone(uid, settings.timezone))
