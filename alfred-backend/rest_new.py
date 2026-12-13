@@ -208,6 +208,14 @@ async def build_services():
         if settings.router_local != "off" and brain.local_router.model is None:
             log.info("Router locale: nessun modello in %s (si crea con scripts/train_router.py); "
                      "intanto registro le decisioni", settings.router_model_path)
+        # ultima rete del router: somiglianza di significato con le frasi di esempio (stesso embedding della memoria)
+        if settings.router_semantic and embedder is not None:
+            from alfred_agents.semantic_router import SemanticRouter
+            brain.semantic = SemanticRouter(
+                embedder.dense, set(registry.experts), settings.skills_dir / "alfred" / "SKILL.md",
+                Path(__file__).parent / "alfred_agents" / "data" / "router_seed.jsonl",
+                Path(settings.db_path).parent / "router_seed_learned.jsonl",
+                threshold=settings.router_semantic_threshold, margin=settings.router_semantic_margin)
         graph = build_graph(brain, registry, settings.history_kept, checkpointer=saver,
                             expert_timeout=settings.expert_timeout)
         log.info("Alfred pronto · %s · %s", describe("esperti", settings.model), describe("router", settings.fast_model))
@@ -217,6 +225,9 @@ async def build_services():
                             google=google, actions=actions, briefing=briefing, fcm=fcm, household=household,
                             trips=trips, products=products, study=study, documents=documents,
                             cookbook=cookbook, projects=projects, health=health, traces=traces)
+        # Alfred può ingaggiare un esperto saltato dal router: lavora in background e risponde in chat
+        from alfred_agents import delegate as delegate_mod
+        delegate_mod.configure(svc.delegate, {n: sk.label for n, sk in registry.experts.items()})
         # ricerche approfondite: in background, con consegna in chat e file sul server se richiesto
         from alfred_agents import research as research_mod
         svc.researches = research_mod.ResearchStore(store.db)

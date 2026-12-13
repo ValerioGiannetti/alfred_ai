@@ -43,6 +43,7 @@ class Turn:
     card_city: str | None = None
     proposals: list[dict] = field(default_factory=list)   # envelope concierge.booking.proposal pronti
     errors: list[str] = field(default_factory=list)
+    delegations: list[str] = field(default_factory=list)   # esperti ingaggiati da Alfred in background
 
 
 current_turn: contextvars.ContextVar[Turn | None] = contextvars.ContextVar("alfred_turn", default=None)
@@ -409,6 +410,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .triggers import TRIGGER_TOOLS
     from .review import REVIEW_TOOLS
     from .cleanup import CLEANUP_TOOLS
+    from .delegate import DELEGATE_TOOLS
     auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
     from .cad.tools import CAD_TOOLS
     from .discovery.runner import DISCOVERY_TOOLS
@@ -419,7 +421,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     tools: dict[str, list[BaseTool]] = {
         # Alfred risponde alle domande di cultura generale e attualità: con le fonti, mai a memoria
         registry.orchestrator_name: [*KNOWLEDGE_TOOLS, news_today, deep_research, site_crawl, ai_costs,
-                                     *auto_tools, *REVIEW_TOOLS],
+                                     *auto_tools, *REVIEW_TOOLS, *DELEGATE_TOOLS],
         "nutritionist": [calculate_daily_macros, calculate_bmi, body_scans, meal_add, ht.recipe_card, ht.saved_recipes,
                          ht.recipe_show, _delete_tool("nutrition", "alimentare"), web_search]
                         + ([search_recipes] if _recipes else []),

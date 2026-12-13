@@ -53,6 +53,29 @@ CREATE TABLE IF NOT EXISTS review_runs (
 _APPROVED: dict[str, list[str]] = {}
 
 
+def append_seeds(path: Path, seeds: list[dict]) -> int:
+    """Aggiunge frasi d'esempio per il router (testo + esperti) al file imparato, senza doppioni."""
+    path = Path(path)
+    try:
+        have = {json.loads(x)["text"].strip().lower() for x in path.read_text(encoding="utf-8").splitlines()
+                if x.strip()}
+    except FileNotFoundError:
+        have = set()
+    new, seen = [], set()
+    for sd in seeds:
+        key = sd["text"].strip().lower()
+        if key in have or key in seen or len(sd["text"].split()) < 2:
+            continue
+        seen.add(key)
+        new.append(sd)
+    if new:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            for sd in new:
+                f.write(json.dumps({"text": sd["text"], "experts": sd["experts"]}, ensure_ascii=False) + "\n")
+    return len(new)
+
+
 def lessons_for(target: str) -> str:
     items = _APPROVED.get(target) or []
     if not items:
@@ -202,14 +225,24 @@ class Review:
             return []
 
     def add_seeds(self, seeds: list[dict]) -> int:
-        have = {s["text"].strip().lower() for s in self.learned_seeds()}
-        new = [s for s in seeds if s["text"].strip().lower() not in have and len(s["text"].split()) >= 2]
-        if new:
-            self.seeds_path.parent.mkdir(parents=True, exist_ok=True)
-            with self.seeds_path.open("a", encoding="utf-8") as f:
-                for s in new:
-                    f.write(json.dumps({"text": s["text"], "experts": s["experts"]}, ensure_ascii=False) + "\n")
-        return len(new)
+        return append_seeds(self.seeds_path, seeds)
+
+    async def corrections(self, since_ms: int) -> list[dict]:
+        """Frasi per cui Alfred ha dovuto ingaggiare un esperto saltato dal router (router_log 'correction')."""
+        try:
+            cur = await self.db.execute("SELECT text, experts FROM router_log WHERE source='correction' AND ts>=? "
+                                        "ORDER BY id", (since_ms,))
+            rows = await cur.fetchall()
+        except Exception:  # noqa: BLE001 - tabella assente (router non ancora avviato)
+            return []
+        out, seen = [], set()
+        for text, experts in rows:
+            names = json.loads(experts or "[]")
+            key = (text.strip().lower(), tuple(names))
+            if names and key not in seen:
+                seen.add(key)
+                out.append({"text": text, "experts": names})
+        return out
 
     async def router_check(self, limit: int = 20) -> tuple[int, int, list[str]]:
         """Mini-collaudo: rismista le frasi imparate con il router vero. (giuste, totali, sbagliate)"""
@@ -262,6 +295,21 @@ class Review:
                 lid = await self.add_lesson(target, text, ev, len(ev))
                 rep["lessons"].append({"id": lid, "target": target, "label": self.experts.get(target, target),
                                        "text": text, "cases": len(ev)})
+        # ingaggi di Alfred: il router aveva saltato un esperto. Gli esempi sono già stati imparati (subito);
+        # qui si propone all'utente una lezione per il router, che entra nel suo prompt solo se approvata
+        fixes = await self.corrections(since_ms)
+        rep["corrections"] = len(fixes)
+        by_expert: dict[str, list[str]] = {}
+        for c in fixes:
+            for e in c["experts"]:
+                by_expert.setdefault(e, []).append(c["text"])
+        for e, texts in sorted(by_expert.items(), key=lambda kv: -len(kv[1]))[:2]:
+            label = self.experts.get(e, e)
+            examples = "; ".join(f"«{t[:70]}»" for t in texts[:3])
+            text = f"Richieste come {examples} vanno a {label} ({e}): non rispondere senza esperti."
+            lid = await self.add_lesson("router", text, [], len(texts))
+            rep["lessons"].append({"id": lid, "target": "router", "label": "Smistamento", "text": text,
+                                   "cases": len(texts)})
         if self.learned_seeds():
             ok, n, wrong = await self.router_check()
             rep["router"] = {"ok": ok, "total": n, "wrong": wrong[:5]}
@@ -271,7 +319,7 @@ class Review:
                               (day, now_ms, json.dumps(rep, ensure_ascii=False)))
         await self.db.commit()
         for uid in self.admins:
-            if self.deliver and (cases or rep["router"]):
+            if self.deliver and (cases or rep["router"] or rep.get("corrections")):
                 await self.deliver(uid, rep["text"])
             if self.propose:
                 for le in rep["lessons"]:
@@ -321,6 +369,9 @@ def report_text(rep: dict) -> str:
             f"{n} {causes.get(k, k)}" for k, n in sorted(rep["causes"].items(), key=lambda kv: -kv[1])) + ".")
         if rep.get("error"):
             lines.append(f"Analisi non riuscita ({rep['error']}): riprovo domani.")
+    if rep.get("corrections"):
+        lines.append(f"{rep['corrections']} richieste a cui il router non aveva assegnato l'esperto giusto: "
+                     "le ho ingaggiate io e le frasi sono già tra gli esempi del router.")
     if rep["seeds"]:
         lines.append(f"Ho aggiunto {rep['seeds']} esempi al router (chi deve rispondere a cosa).")
     if rep["lessons"]:

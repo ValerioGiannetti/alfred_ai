@@ -258,42 +258,6 @@ def training_guard(text: str, route: "Route", experts: set[str]) -> "Route":
 
 
 # ---------------------------------------------------------------------------
-# Server e container: è lavoro di DevOps. Se il router non lo sceglie, Alfred risponde da solo senza i tool del
-# server e finisce per promettere una risposta che non arriverà ("il DevOps sta controllando…").
-# ---------------------------------------------------------------------------
-SERVER_CUE = re.compile(r"\b(?:container\w*|docker\w*|caddy|qdrant|uptime|deploy\w*|"
-                        r"log (?:del|di|dei)\w*|nei log|i log|certificat\w* (?:https|ssl|tls|del sito|del dominio)|"
-                        r"(?:il|del|sul|al) server|(?:server|backend|frontend|sito) (?:è |e' )?(?:giù|down|fermo|bloccato)|"
-                        r"spazio (?:su|sul|libero sul|del) disco|memoria del server|ram del server|carico (?:della )?cpu|"
-                        r"pull request|\bpr\b|build fallit\w*|workflow fallit\w*|issue su github)\b", re.I)
-# un incidente o una domanda di stato: DevOps serve anche se il router ha scelto qualcun altro
-SERVER_STATUS_CUE = re.compile(r"\b(?:container\w*|docker\w*|caddy|qdrant)\b.*\b(?:fermat\w*|giù|down|crash\w*|"
-                               r"riavvi\w*|stato|errori|non (?:va|funziona|risponde)|bloccat\w*|log)\b|"
-                               r"\b(?:fermat\w*|riavvi\w*|stato|errori|log)\b.*\b(?:container\w*|docker\w*|caddy|"
-                               r"qdrant)\b|\b(?:server|backend) (?:è |e' )?(?:giù|down|fermo|bloccato)\b", re.I)
-# "salvalo sul server", "mettilo in un file sul server": è un file, non lo stato del server
-_SAVE_ON_SERVER = re.compile(r"\b(?:salva\w*|metti\w*|carica\w*|scrivi\w*|file|pdf|rapporto)\b[^.?!]*\bsul server\b",
-                             re.I)
-
-
-def server_guard(text: str, route: "Route", experts: set[str]) -> "Route":
-    """Domande su server, container, log, deploy, certificati e GitHub: se il router non ha scelto DevOps lo
-    aggiunge (da solo se non c'era nessun esperto, accanto agli altri se è un incidente o una domanda di stato)."""
-    if "devops" not in experts or not text or not SERVER_CUE.search(text):
-        return route
-    chosen = [a.expert for a in route.assignments]
-    if "devops" in chosen:
-        return route
-    if not chosen and not _SAVE_ON_SERVER.search(text):
-        log.info("Smistamento corretto: server → devops (era alfred)")
-        return Route(assignments=[Assignment(expert="devops", task=text)])
-    if chosen and SERVER_STATUS_CUE.search(text):
-        log.info("Smistamento corretto: stato del server → anche devops (era %s)", chosen)
-        return Route(assignments=[*route.assignments[:2], Assignment(expert="devops", task=text)])  # max 3
-    return route
-
-
-# ---------------------------------------------------------------------------
 # Composizione dei messaggi (ordine pensato per la cache dei prefissi di Groq)
 #   [system: skill, statica] → [cronologia, cresce in coda] → [ultimo messaggio + contesto del turno]
 # ---------------------------------------------------------------------------
@@ -605,6 +569,7 @@ class GroqBrain:
     # router locale (router_model.py) e registro delle decisioni: collegati all'avvio, entrambi facoltativi
     local_router = None
     route_log = None
+    semantic = None        # SemanticRouter: smistamento per significato quando nessuno è scelto
 
     async def _log_route(self, text: str, experts: list[str], source: str, local, after_question: bool) -> None:
         if self.route_log is None:
@@ -621,7 +586,21 @@ class GroqBrain:
         route = await self._route_inner(history, ctx, last)
         text = str(last.content) if isinstance(last, HumanMessage) else ""
         experts = set(self.registry.experts)
-        return server_guard(text, training_guard(text, project_guard(text, route, experts), experts), experts)
+        from .routing_cues import ALFRED_OWN, domain_guard
+        route = domain_guard(text, training_guard(text, project_guard(text, route, experts), experts), experts)
+        if route.assignments or not text or self.semantic is None or ALFRED_OWN.search(text):
+            return route
+        # ultima rete: nessun esperto e nessuna parola chiave → somiglianza di significato con le frasi di esempio.
+        # Non per le risposte a una domanda di Alfred ("sì", "il secondo"): lì conta la cronologia.
+        prev = next((m for m in reversed(list(history)[:-1]) if isinstance(m, AIMessage) and m.content), None)
+        if prev is not None and str(prev.content).rstrip().endswith("?"):
+            return route
+        m = await self.semantic.match(text)
+        if m is None:
+            return route
+        log.info("Smistamento corretto (significato): %s, somiglianza %.2f contro %.2f, vicino «%s»",
+                 m.experts, m.score, m.none_score, m.neighbour[:60])
+        return Route(assignments=[Assignment(expert=e, task=text) for e in m.experts])
 
     async def _route_inner(self, history, ctx, last) -> Route:
         text = str(last.content) if isinstance(last, HumanMessage) else ""

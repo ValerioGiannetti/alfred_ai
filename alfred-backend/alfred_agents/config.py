@@ -73,6 +73,14 @@ class Settings:
     router_model_path: str = field(default_factory=lambda: os.getenv("ROUTER_MODEL_PATH") or str(
         Path(os.getenv("ALFRED_DB", str(BASE_DIR / "alfred.sqlite3"))).parent / "router_model.npz"))
     router_threshold: float = field(default_factory=lambda: float(os.getenv("ROUTER_LOCAL_THRESHOLD", "0.85")))
+    # smistamento per significato (alfred_agents/semantic_router.py): solo quando il router non sceglie nessuno
+    router_semantic: bool = field(default_factory=lambda: os.getenv("ROUTER_SEMANTIC", "on").strip().lower()
+                                  not in ("off", "0", "false", "no"))
+    router_semantic_threshold: float = field(
+        default_factory=lambda: float(os.getenv("ROUTER_SEMANTIC_THRESHOLD", "0.62")))
+    router_semantic_margin: float = field(default_factory=lambda: float(os.getenv("ROUTER_SEMANTIC_MARGIN", "0.06")))
+    # ingaggio di un esperto in background da parte di Alfred (alfred_agents/delegate.py)
+    delegate_timeout: float = field(default_factory=lambda: float(os.getenv("DELEGATE_TIMEOUT", "300")))
 
     # --- conversazione ---
     history_for_agents: int = field(default_factory=lambda: int(os.getenv("HISTORY_FOR_AGENTS", "12")))

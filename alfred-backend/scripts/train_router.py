@@ -69,6 +69,9 @@ async def load_data(settings: Settings, experts: set[str], eval_texts: set[str])
     for r in rows:   # l'ultima decisione del modello grande per ogni testo
         if r["source"] == "llm" and not r["after_question"]:
             latest[normalize(r["text"])] = {"text": r["text"], "experts": r["experts"], "src": "log"}
+    for r in rows:   # gli ingaggi di Alfred correggono il modello grande: valgono di più e vincono
+        if r["source"] == "correction":
+            latest[normalize(r["text"])] = {"text": r["text"], "experts": r["experts"], "src": "correction"}
     data += latest.values()
     seen, clean = set(), []
     for d in data:
@@ -99,7 +102,7 @@ def matrix(data: list[dict], labels: list[str]) -> np.ndarray:
     return y
 
 
-WEIGHT = {"seed": 1.0, "skill": 1.0, "log": 0.7, "eval": 1.0}
+WEIGHT = {"seed": 1.0, "skill": 1.0, "log": 0.7, "eval": 1.0, "learned": 1.0, "correction": 1.0}
 
 
 def fit(x, data, labels):

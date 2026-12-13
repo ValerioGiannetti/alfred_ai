@@ -364,34 +364,3 @@ def test_cad_e_ologrammi_vanno_all_officina():
     assert route("che freccia ha una trave IPE 200 lunga 4 m?", ["meccanica"]) == ["meccanica"]
     assert route("fammi la scansione 3d del mio corpo", ["personal_trainer"]) == ["personal_trainer"]
 
-
-def test_domande_sul_server_vanno_a_devops():
-    """Senza DevOps Alfred risponde da solo e promette una risposta che non arriva: il controllo lo aggiunge."""
-    from alfred_agents.brain import Assignment, Route, server_guard
-    experts = {"devops", "officina", "informatica", "agenda", "comunicazioni", "personal_trainer"}
-
-    def route(text, chosen):
-        r = Route(assignments=[Assignment(expert=c, task=text) for c in chosen])
-        return [a.expert for a in server_guard(text, r, experts).assignments]
-    for q in ("Quali container si sono fermati?", "il backend è giù?", "guarda i log di caddy",
-              "com'è il server?", "quanto spazio su disco resta?", "ci sono pull request da revisionare?",
-              "il deploy è andato?", "quando scade il certificato https?"):
-        assert route(q, []) == ["devops"], q
-    # già scelto: niente doppioni
-    assert route("Quali container si sono fermati?", ["devops"]) == ["devops"]
-    # incidente con un altro esperto scelto: DevOps si aggiunge
-    assert route("il container di alfred si è fermato, avvisa via email", ["comunicazioni"]) == \
-        ["comunicazioni", "devops"]
-    # al massimo tre esperti
-    assert len(route("docker fermato?", ["agenda", "comunicazioni", "officina"])) == 3
-    # non è lo stato del server
-    assert route("fammi un rapporto sui bonus casa e salvalo sul server", []) == []
-    assert route("scrivimi un docker compose per il progetto", ["officina"]) == ["officina"]
-    assert route("che tempo fa domani?", []) == []
-    assert route("Quali container si sono fermati?", []) == ["devops"]
-    # senza DevOps registrato non cambia nulla
-    assert server_guard("container fermati?", Route(assignments=[]), {"officina"}).assignments == []
-    # un link o una ricerca su GitHub non sono lavoro di DevOps
-    assert route("leggi https://example.com/articolo", []) == []
-    assert route("cercami su github una libreria per i grafici", []) == []
-    assert route("mi serve il certificato medico per la palestra", []) == []
