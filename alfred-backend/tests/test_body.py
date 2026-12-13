@@ -244,3 +244,22 @@ async def test_worker_gpu_e_ripiego():
     assert tuple(r["colors"][0]) == (10, 200, 30)
     async with httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(500))) as c:
         assert await remote_reconstruct("http://gpu", "seg", ["x"] * 12, 178, client=c) is None
+
+
+def test_segmentazione_ripiega_su_grabcut_se_u2net_non_si_apre(monkeypatch, tmp_path):
+    """Modello U²-Net presente ma inutilizzabile (es. permessi 600 di root): la scansione non deve fallire."""
+    import numpy as np
+    from alfred_agents.body import capture
+    model = tmp_path / "u2net.onnx"
+    model.write_bytes(b"non un modello")
+    monkeypatch.setattr(capture, "SEG_MODEL", str(model))
+    monkeypatch.setattr(capture, "_U2NET_BROKEN", False)
+
+    def broken(img):
+        raise PermissionError("Permission denied: u2net.onnx")
+    monkeypatch.setattr(capture, "_u2net", broken)
+    monkeypatch.setattr(capture, "_grabcut", lambda img: np.ones(img.shape[:2], bool))
+    seg = capture.default_segmenter()
+    img = np.zeros((40, 30, 3), np.uint8)
+    assert seg(img).all() and capture._U2NET_BROKEN       # prima volta: errore → GrabCut
+    assert seg(img).all()                                  # le volte dopo: direttamente GrabCut

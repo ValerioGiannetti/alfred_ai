@@ -403,19 +403,28 @@ private fun ScanResult(vm: MainViewModel, s: BodyScan, settings: AppSettings?, t
     var target by remember { mutableStateOf(false) }
     var pyramid by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
-    val glbs by produceState<List<File>?>(null, s.id, settings?.authToken) {
+    val real = "avatar_reale.glb" in s.files
+    val wanted = (if (real) listOf("avatar_reale.glb", "avatar_reale_obiettivo.glb")
+                  else listOf("avatar_oggi.glb", "avatar_obiettivo.glb")).filter { it in s.files }
+    var glbTry by remember { mutableStateOf(0) }
+    // null = in download; lista vuota = niente avatar o download non riuscito (lo si dice, con "Riprova")
+    val glbs by produceState<List<File>?>(null, s.id, settings?.authToken, glbTry) {
+        value = null
         val st = settings ?: return@produceState
-        val real = "avatar_reale.glb" in s.files
-        value = (if (real) listOf("avatar_reale.glb", "avatar_reale_obiettivo.glb")
-                 else listOf("avatar_oggi.glb", "avatar_obiettivo.glb"))
-            .filter { it in s.files }
-            .mapNotNull { ModelFiles.downloadBody(context, st, s.id, it) }
+        value = wanted.mapNotNull { ModelFiles.downloadBody(context, st, s.id, it) }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // ologramma
         Box(Modifier.fillMaxWidth().height(420.dp).background(HoloDark)) {
             val files = glbs
-            if (files.isNullOrEmpty()) CircularProgressIndicator(Modifier.align(Alignment.Center), color = HoloCyan)
+            if (files == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = HoloCyan)
+            else if (files.isEmpty()) Column(Modifier.align(Alignment.Center).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (wanted.isEmpty()) "Questa scansione non ha un avatar 3D."
+                     else "Non riesco a scaricare l'avatar 3D dal server.",
+                    color = HoloCyan, style = MaterialTheme.typography.bodyMedium)
+                if (wanted.isNotEmpty()) TextButton(onClick = { glbTry++ }) { Text("Riprova", color = HoloCyan) }
+            }
             else Model3DView(files, holo = true, modifier = Modifier.fillMaxSize(),
                 labels = listOf("Oggi", "Obiettivo"), showSecond = target, hud = bodyHud(s))
             Row(Modifier.align(Alignment.BottomCenter).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {

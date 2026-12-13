@@ -115,16 +115,33 @@ object ModelFiles {
         val dir = File(context.cacheDir, "modelli").apply { mkdirs() }
         val f = File(dir, name)
         if (f.exists() && f.length() > 0) return@withContext f
+        // si scarica in un file temporaneo e si rinomina solo a download completo: un file troncato (rete caduta a
+        // metà) non deve finire in cache, altrimenti il visore lo riapre rotto a ogni apertura
+        val tmp = File(dir, "$name.part")
         runCatching {
             http.newCall(Request.Builder().url(url).header("Authorization", "Bearer ${s.authToken}").build())
                 .execute().use { r ->
-                    if (!r.isSuccessful) return@runCatching null
+                    if (!r.isSuccessful) {
+                        android.util.Log.w("AlfredHolo", "Download non riuscito: HTTP ${r.code} per $url")
+                        return@runCatching null
+                    }
+                    val body = r.body ?: return@runCatching null
+                    val expected = body.contentLength()
+                    tmp.outputStream().use { out -> body.byteStream().copyTo(out) }
+                    if (tmp.length() == 0L || (expected > 0 && tmp.length() != expected)) {
+                        android.util.Log.w("AlfredHolo", "Download incompleto (${tmp.length()}/$expected byte): $url")
+                        tmp.delete()
+                        return@runCatching null
+                    }
                     if (stalePrefix != null && staleSuffix != null)
                         dir.listFiles { x -> x.name.startsWith(stalePrefix) && x.name.endsWith(staleSuffix) }
                             ?.forEach { it.delete() }                          // versioni vecchie
-                    f.outputStream().use { out -> r.body?.byteStream()?.copyTo(out) }
+                    if (!tmp.renameTo(f)) { tmp.copyTo(f, overwrite = true); tmp.delete() }
                     f
                 }
+        }.onFailure {
+            android.util.Log.w("AlfredHolo", "Download non riuscito: ${it.javaClass.simpleName} ${it.message} per $url")
+            tmp.delete()
         }.getOrNull()
     }
 
@@ -193,8 +210,17 @@ fun ModelViewer(
             ModelFiles.download(context, settings, m, "versione_precedente.glb") else null
     }
     var pyramid by remember { mutableStateOf(false) }
-    val glb by produceState<File?>(null, m.id, m.updated) {
-        value = settings?.let { ModelFiles.download(context, it, m, "modello.glb") }
+    // download del modello: se non riesce (server irraggiungibile, 401/404) lo si dice e si può riprovare,
+    // invece di lasciare la rotellina a girare per sempre
+    var glbTry by remember { mutableStateOf(0) }
+    var glbFailed by remember { mutableStateOf(false) }
+    val glb by produceState<File?>(null, m.id, m.updated, glbTry, settings) {
+        value = null
+        glbFailed = false
+        val s = settings ?: return@produceState
+        val f = ModelFiles.download(context, s, m, "modello.glb")
+        value = f
+        glbFailed = f == null
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -245,7 +271,16 @@ fun ModelViewer(
             }
             Box(Modifier.weight(1f).fillMaxWidth().background(if (holo) HoloDark else Color.White)) {
                 val file = glb
-                if (file == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Orange)
+                if (file == null && glbFailed) Column(Modifier.align(Alignment.Center).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Non riesco a scaricare il modello 3D dal server.",
+                        color = if (holo) HoloCyan else TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    Text("Controlla la connessione e l'indirizzo del server nelle Impostazioni.",
+                        color = if (holo) HoloCyan.copy(alpha = .7f) else TextSecondary,
+                        style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { glbTry++ }) { Text("Riprova", color = if (holo) HoloCyan else Orange) }
+                }
+                else if (file == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Orange)
                 else {
                     val pv = prev
                     val two = holo && pv != null
@@ -325,7 +360,9 @@ fun Model3DView(
     // con l'ologramma: three.js con shader e HUD stile Jarvis; senza: model-viewer con ombre e materiali veri.
     // Se il motore dell'ologramma non parte su questo telefono (niente WebGL 2, WebView vecchia…) si ripiega
     // sull'ologramma semplice di model-viewer, che funziona ovunque funzioni il visore normale.
-    var simple by remember { mutableStateOf(HoloSupport.broken) }
+    // il ripiego vale per QUESTA apertura: alla prossima si riprova l'ologramma 3D (una volta lenta non basta a
+    // spegnerlo per sempre); dal ripiego si può anche riprovare subito
+    var simple by remember { mutableStateOf(false) }
     val page = when {
         !holo -> "viewer.html"
         simple -> "viewer.html"
@@ -346,16 +383,22 @@ fun Model3DView(
                 },
                 onRelease = { it.destroy() },
             )
-            if (holo && simple && HoloSupport.reason.isNotEmpty()) Text(
-                "Ologramma semplice: ${HoloSupport.reason}", color = HoloCyan.copy(alpha = .7f),
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.align(Alignment.TopCenter).padding(6.dp),
-            )
+            if (holo && simple) Row(
+                Modifier.align(Alignment.TopCenter).padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Ologramma semplice" + (HoloSupport.reason.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""),
+                    color = HoloCyan.copy(alpha = .7f), style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = { HoloSupport.reset(); simple = false }) {
+                    Text("Riprova 3D", color = HoloCyan, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
-        // controllo: entro 12 s il modello deve essere visibile, altrimenti si ripiega
+        // controllo: entro 20 s il modello deve essere visibile, altrimenti si ripiega (telefoni lenti: la prima
+        // compilazione degli shader può richiedere parecchi secondi)
         androidx.compose.runtime.LaunchedEffect(loaded, page) {
             if (!loaded || page != "holo3d.html") return@LaunchedEffect
-            repeat(24) {
+            repeat(40) {
                 kotlinx.coroutines.delay(500)
                 val state = kotlinx.coroutines.CompletableDeferred<String>()
                 web?.evaluateJavascript("(window.__holoOk ? 'ok' : '') + '|' + (window.__holoErr || '')") {
@@ -371,7 +414,7 @@ fun Model3DView(
                     return@LaunchedEffect
                 }
             }
-            android.util.Log.w("AlfredHolo", "Ologramma 3D: modello non visibile dopo 12 s")
+            android.util.Log.w("AlfredHolo", "Ologramma 3D: modello non visibile dopo 20 s")
             HoloSupport.fail("il modello non si è caricato")
             simple = true
         }
@@ -424,6 +467,11 @@ object HoloSupport {
     fun fail(why: String) {
         broken = true
         reason = why.take(80)
+    }
+
+    fun reset() {
+        broken = false
+        reason = ""
     }
 }
 

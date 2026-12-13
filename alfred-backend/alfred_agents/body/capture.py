@@ -72,14 +72,37 @@ def _grabcut(img: np.ndarray) -> np.ndarray:
 
 
 def default_segmenter():
+    """U²-Net se il modello c'è ed è leggibile, altrimenti GrabCut. Se U²-Net fallisce durante la scansione
+    (file illeggibile, modello rotto, onnxruntime senza CPU provider) si passa a GrabCut invece di far fallire
+    tutta la scansione."""
+    if os.path.exists(SEG_MODEL) and not os.access(SEG_MODEL, os.R_OK):
+        log.error("Modello di segmentazione %s presente ma NON leggibile (permessi): uso GrabCut. "
+                  "Ricostruisci l'immagine (ADD --chmod=644) o correggi i permessi", SEG_MODEL)
+        return _grabcut
     if os.path.exists(SEG_MODEL):
         try:
             import onnxruntime  # noqa: F401
-            return _u2net
         except ImportError:
             pass
+        else:
+            return _with_fallback
     log.warning("Modello di segmentazione %s assente: uso GrabCut (serve uno sfondo semplice)", SEG_MODEL)
     return _grabcut
+
+
+_U2NET_BROKEN = False
+
+
+def _with_fallback(img: np.ndarray) -> np.ndarray:
+    global _U2NET_BROKEN
+    if not _U2NET_BROKEN:
+        try:
+            return _u2net(img)
+        except Exception:  # noqa: BLE001
+            _U2NET_BROKEN = True
+            log.exception("U²-Net non utilizzabile (%s): passo a GrabCut per questa e le prossime scansioni",
+                          SEG_MODEL)
+    return _grabcut(img)
 
 
 def clean_mask(m: np.ndarray) -> np.ndarray:
