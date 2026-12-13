@@ -22,11 +22,28 @@ android {
         applicationId = "com.alfred.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // dal CI: numero della build (aggiornamento automatico, docs/AGGIORNAMENTI.md); in locale resta 1
+        versionCode = System.getenv("ALFRED_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("ALFRED_VERSION_NAME") ?: "1.0.0"
+    }
+
+    // Chiave di firma FISSA (dai Secrets di GitHub): Android installa un aggiornamento solo se è firmato con la
+    // stessa chiave della versione installata. Senza le variabili (in locale, nelle pull request) si usa la
+    // chiave di debug del computer, come prima.
+    val fixedKeystore = System.getenv("ALFRED_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (fixedKeystore != null) create("fissa") {
+            storeFile = fixedKeystore
+            storePassword = System.getenv("ALFRED_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ALFRED_KEY_ALIAS") ?: "alfred"
+            keyPassword = System.getenv("ALFRED_KEY_PASSWORD") ?: System.getenv("ALFRED_KEYSTORE_PASSWORD")
+        }
     }
 
     buildTypes {
+        debug {
+            if (fixedKeystore != null) signingConfig = signingConfigs.getByName("fissa")
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(

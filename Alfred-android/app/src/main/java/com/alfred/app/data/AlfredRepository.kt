@@ -986,8 +986,12 @@ class AlfredRepository(
         list.map { if (it.id == id && it.status.ordinal < status.ordinal) it.copy(status = status) else it }
     }
 
+    /** Il server annuncia una versione nuova dell'app (lo collega AppContainer all'AppUpdater). */
+    var onAppUpdate: (() -> Unit)? = null
+
     private suspend fun handle(env: Envelope) {
         when (env.type) {
+            MsgType.APP_UPDATE -> onAppUpdate?.invoke()
             MsgType.CHAT_REPLY -> env.decodePayload<ChatPayload>()?.let { p ->
                 _typing.value = null
                 p.replyTo?.let { setStatus(it, MsgStatus.DELIVERED) }

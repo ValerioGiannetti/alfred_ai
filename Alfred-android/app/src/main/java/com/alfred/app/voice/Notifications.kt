@@ -199,4 +199,20 @@ object Notifications {
             .build()
         notify(context, (title + body + System.currentTimeMillis()).hashCode(), n)
     }
+
+    /** Notifica che al tocco apre un Intent preciso (es. conferma di installazione dell'aggiornamento). */
+    fun pushIntent(context: Context, title: String, body: String, target: Intent) {
+        val pi = PendingIntent.getActivity(context, title.hashCode(), target,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(context, CHANNEL_PUSH)
+            .setSmallIcon(R.drawable.ic_stat_alfred)
+            .setColor(ORANGE)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        notify(context, title.hashCode(), n)
+    }
 }

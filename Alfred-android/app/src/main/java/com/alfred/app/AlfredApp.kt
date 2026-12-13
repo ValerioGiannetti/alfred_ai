@@ -34,9 +34,14 @@ class AlfredApp : Application() {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
                 container.appLock.onAppForeground()
                 container.repository.onAppForeground()
+                container.updater.check()          // versione nuova? (al massimo ogni 30 minuti)
             }
-            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = container.appLock.onAppBackground()
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
+                container.appLock.onAppBackground()
+                container.updater.onBackground()   // aggiornamento pronto: si installa ora che l'app non è in uso
+            }
         })
+        container.updater.onStartup()
         PushManager.fetchToken(this) { container.repository.registerPushToken(it) }
     }
 }
@@ -50,6 +55,9 @@ class AppContainer(context: Context) {
     val reminders = ReminderScheduler(appContext)
     val appLock = com.alfred.app.security.AppLockManager(appContext)
     val repository = AlfredRepository(appContext, socket, appScope, PlanStore(appContext), reminders, settings)
+    val updater = com.alfred.app.data.AppUpdater(appContext, settings, appScope).also { u ->
+        repository.onAppUpdate = { u.onAnnounced() }     // il server annuncia una versione nuova
+    }
     val progress = ProgressRepository(
         appContext, socket, appScope, repository.plans,
         needKcal = repository.body.map { it?.need?.targetKcal }

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Cloud
@@ -123,12 +124,7 @@ fun SettingsScreen(vm: MainViewModel, padding: PaddingValues) {
         AutonomySection(vm)
         CleanupSection()
         UsageSection(vm)
-        Text(
-            "Alfred v${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        )
+        UpdateSection(settings, vm)
     }
 }
 
@@ -1374,6 +1370,52 @@ private fun AutonomySection(vm: MainViewModel) {
 }
 
 /** Pulizia del telefono: doppioni, foto simili, video grandi, download vecchi (PhoneCleanupScreen.kt). */
+@Composable
+private fun UpdateSection(settings: AppSettings, vm: MainViewModel) {
+    val st by vm.update.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Section("Aggiornamenti", Icons.Outlined.SystemUpdate) {
+        Text("Versione ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodyMedium)
+        val line = when (val s = st) {
+            com.alfred.app.data.AppUpdater.State.Idle -> null
+            com.alfred.app.data.AppUpdater.State.Checking -> "Controllo…"
+            com.alfred.app.data.AppUpdater.State.UpToDate -> "È l'ultima versione."
+            is com.alfred.app.data.AppUpdater.State.Downloading -> "Scarico la versione ${s.rel.versionName}: ${s.percent}%"
+            is com.alfred.app.data.AppUpdater.State.Ready ->
+                "Versione ${s.rel.versionName} pronta: si installa appena esci dall'app." +
+                    (s.rel.notes.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "")
+            is com.alfred.app.data.AppUpdater.State.Installing -> "Installo la versione ${s.rel.versionName}…"
+            is com.alfred.app.data.AppUpdater.State.NeedsPermission ->
+                "Per aggiornarsi, Alfred deve poter installare app: concedi il permesso e poi tocca Installa ora."
+            is com.alfred.app.data.AppUpdater.State.Available -> "C'è la versione ${s.rel.versionName}." +
+                (s.rel.notes.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "")
+            is com.alfred.app.data.AppUpdater.State.Failed -> "Aggiornamento non riuscito: ${s.message}"
+        }
+        line?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
+        SwitchRow(
+            title = "Aggiorna automaticamente",
+            subtitle = if (settings.autoUpdate) "Dopo ogni rilascio la versione nuova si scarica e si installa da sola, " +
+                "quando non stai usando l'app" else "Ti dico solo quando c'è una versione nuova",
+            checked = settings.autoUpdate,
+            onChange = { vm.setAutoUpdate(it) },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.checkUpdate() }) { Text("Cerca aggiornamenti") }
+            when (st) {
+                is com.alfred.app.data.AppUpdater.State.NeedsPermission -> Button(
+                    onClick = { context.startActivity(com.alfred.app.data.AppUpdater.permissionIntent(context)) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Orange)) { Text("Concedi permesso") }
+                is com.alfred.app.data.AppUpdater.State.Ready, is com.alfred.app.data.AppUpdater.State.Available ->
+                    Button(onClick = { vm.installUpdate() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Orange)) { Text("Installa ora") }
+                else -> {}
+            }
+        }
+        if (st is com.alfred.app.data.AppUpdater.State.NeedsPermission)
+            TextButton(onClick = { vm.installUpdate() }) { Text("Installa ora", color = Orange) }
+    }
+}
+
 @Composable
 private fun CleanupSection() {
     var open by remember { mutableStateOf(false) }

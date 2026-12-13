@@ -264,6 +264,12 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun setGreeting(on: Boolean) = viewModelScope.launch { c.settings.setGreeting(on) }
     fun setAddressAs(value: String) = viewModelScope.launch { c.settings.setAddressAs(value) }
     fun setFollowUp(on: Boolean) = viewModelScope.launch { c.settings.setFollowUp(on) }
+
+    // aggiornamento automatico dell'app (data/AppUpdater.kt)
+    val update = c.updater.state
+    fun setAutoUpdate(on: Boolean) = viewModelScope.launch { c.settings.setAutoUpdate(on) }
+    fun checkUpdate() = c.updater.check(manual = true)
+    fun installUpdate() = c.updater.installNow()
     fun setTtsVoice(voice: String?, rate: Float, pitch: Float) = viewModelScope.launch { c.settings.setTtsVoice(voice, rate, pitch) }
     fun setBodyWeight(kg: Float?) = viewModelScope.launch { c.settings.setBodyWeight(kg) }
     fun canScheduleExactAlarms() = c.reminders.canScheduleExact()

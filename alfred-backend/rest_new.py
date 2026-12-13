@@ -369,6 +369,14 @@ async def build_services():
         async def _stop_moves():
             moves_task.cancel()
         stack.push_async_callback(_stop_moves)
+        # aggiornamento automatico dell'app Android: CI → /data/app/android → annuncio alle app (app_updates.py)
+        from alfred_agents.app_updates import AppUpdates
+        svc.app_updates = AppUpdates(Path(settings.app_updates_dir or Path(settings.db_path).parent / "app" / "android"))
+        updates_task = asyncio.create_task(svc.app_updates.watch(svc.announce_app_update))
+
+        async def _stop_updates():
+            updates_task.cancel()
+        stack.push_async_callback(_stop_updates)
         if settings.proactive:
             svc.proactive = ProactiveEngine(svc)
             svc.proactive.start()
@@ -458,6 +466,32 @@ def create_app(services=build_services) -> FastAPI:
         name, data = found
         return Response(content=data, media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="{name}-kicad.zip"'})
+
+    @app.get("/app/android/latest.json")
+    async def android_latest(authorization: str | None = Header(default=None)):
+        """Ultima versione dell'app Android pubblicata dal CI (solo per la famiglia)."""
+        auth: Authenticator = app.state.auth
+        svc: AlfredService = app.state.alfred
+        if auth.authenticate(authorization) is None:
+            raise HTTPException(status_code=401)
+        rel = svc.app_updates.latest() if getattr(svc, "app_updates", None) else None
+        if rel is None:
+            raise HTTPException(status_code=404)
+        return rel.to_dict()
+
+    @app.get("/app/android/alfred.apk")
+    async def android_apk(authorization: str | None = Header(default=None)):
+        """L'APK dell'ultima versione: l'app ne controlla l'impronta SHA-256 prima di installarlo."""
+        from fastapi.responses import FileResponse
+        auth: Authenticator = app.state.auth
+        svc: AlfredService = app.state.alfred
+        if auth.authenticate(authorization) is None:
+            raise HTTPException(status_code=401)
+        rel = svc.app_updates.latest() if getattr(svc, "app_updates", None) else None
+        if rel is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(svc.app_updates.apk, media_type="application/vnd.android.package-archive",
+                            filename=f"alfred-{rel.version_name}.apk", headers={"Cache-Control": "private, no-store"})
 
     @app.get("/files/study/{path_id}.pdf")
     async def study_file(path_id: int, kind: str = "corso", solutions: bool = True, topics: str = "",

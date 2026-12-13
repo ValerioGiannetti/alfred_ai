@@ -97,6 +97,8 @@ data class AppSettings(
     val briefingMorningTime: String = "07:30",
     val briefingEvening: Boolean = true,
     val briefingEveningTime: String = "21:00",
+    /** Aggiornamento automatico dell'app quando esce una versione nuova (docs/AGGIORNAMENTI.md). */
+    val autoUpdate: Boolean = true,
 ) {
     /** La verifica è attiva solo se c'è davvero un'impronta registrata. */
     val verifyActive: Boolean get() = speakerVerification && voiceProfile != null
@@ -140,6 +142,7 @@ class SettingsRepository(private val context: Context) {
         val BRIEF_AM_TIME = stringPreferencesKey("briefing_morning_time")
         val BRIEF_PM = booleanPreferencesKey("briefing_evening")
         val BRIEF_PM_TIME = stringPreferencesKey("briefing_evening_time")
+        val AUTO_UPDATE = booleanPreferencesKey("auto_update")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p: Preferences ->
@@ -181,6 +184,7 @@ class SettingsRepository(private val context: Context) {
             briefingMorningTime = p[Keys.BRIEF_AM_TIME] ?: "07:30",
             briefingEvening = p[Keys.BRIEF_PM] ?: true,
             briefingEveningTime = p[Keys.BRIEF_PM_TIME] ?: "21:00",
+            autoUpdate = p[Keys.AUTO_UPDATE] ?: true,
         )
     }
 
@@ -253,6 +257,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGreeting(enabled: Boolean) = context.dataStore.edit { it[Keys.GREETING] = enabled }
     suspend fun setAddressAs(value: String) = context.dataStore.edit { it[Keys.ADDRESS_AS] = value }
     suspend fun setFollowUp(enabled: Boolean) = context.dataStore.edit { it[Keys.FOLLOW_UP] = enabled }
+
+    suspend fun setAutoUpdate(enabled: Boolean) = context.dataStore.edit { it[Keys.AUTO_UPDATE] = enabled }
 
     suspend fun setBriefing(morning: Boolean, morningTime: String, evening: Boolean, eveningTime: String) =
         context.dataStore.edit {
