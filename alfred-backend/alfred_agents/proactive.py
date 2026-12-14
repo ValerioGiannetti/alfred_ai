@@ -33,6 +33,9 @@ from .household import household_of
 log = logging.getLogger(__name__)
 
 DAILY_CAP = 2
+URGENT_EXTRA = 2                       # proposte urgenti in più al giorno (ora di uscire, treno)
+URGENT_FROM, URGENT_TO = 6 * 60 + 30, 22 * 60 + 30
+UNANSWERED_DAYS = 3                    # email importante senza risposta da tanti giorni → proposta di bozza
 MIN_GAP_MIN = 180
 QUIET_FROM, QUIET_TO = 21 * 60 + 30, 8 * 60 + 30
 MUTE_AFTER_DISMISSALS = 2
@@ -53,6 +56,8 @@ class Suggestion:
     cooldown_days: int = 1
     signal: object | None = None   # consiglio del Consigliere: il testo si rifinisce col modello solo all'invio
     overview: str = ""
+    act: str | None = None         # con l'autorizzazione «proactive.act» Alfred lo fa da solo (richiesta già scritta)
+    urgent: bool = False           # ora di uscire, treno in ritardo: niente attesa di 3 ore né silenzio serale
 
 
 def _round15(minutes: float) -> str:
@@ -97,14 +102,21 @@ class ProactiveEngine:
                 tz = await store.timezone(uid, self.svc.s.timezone)
                 now = (now_utc or datetime.now(ZoneInfo("UTC"))).astimezone(ZoneInfo(tz))
                 st = self._state(settings, now.date())
-                if not self._may_send(st, now):
+                if not self._may_send(st, now, urgent=True):
                     continue
-                for s in await self.candidates(uid, now, tz):
-                    if self._allowed(st, s, now.date()):
-                        if s.signal is not None:
-                            from .advisor import polish
-                            s.text = await polish(self.svc.brain, s.signal, s.text, s.overview)
-                        await self.deliver(uid, s, st, now)
+                cands = await self.candidates(uid, now, tz, st)
+                if not any(self._allowed(st, c, now.date()) and self._may_send(st, now, c.urgent) for c in cands):
+                    if self._may_send(st, now) and (r := await self._reflection(uid, now, tz, st)) is not None:
+                        cands = [r]
+                for s in cands:
+                    if self._allowed(st, s, now.date()) and self._may_send(st, now, s.urgent):
+                        if s.act and await self._authorized(uid, s):
+                            await self.act(uid, s, st, now)            # autorizzato: lo fa e poi lo dice
+                        else:
+                            if s.signal is not None:
+                                from .advisor import polish
+                                s.text = await polish(self.svc.brain, s.signal, s.text, s.overview)
+                            await self.deliver(uid, s, st, now)
                         sent.append((uid, s.key))
                         break
             except Exception:
@@ -124,8 +136,10 @@ class ProactiveEngine:
         return st
 
     @staticmethod
-    def _may_send(st: dict, now: datetime) -> bool:
+    def _may_send(st: dict, now: datetime, urgent: bool = False) -> bool:
         m = now.hour * 60 + now.minute
+        if urgent:   # ora di uscire, treno: conta l'orario, non la pausa tra una proposta e l'altra
+            return URGENT_FROM <= m < URGENT_TO and st.get("count", 0) < DAILY_CAP + URGENT_EXTRA
         if m >= QUIET_FROM or m < QUIET_TO:
             return False
         if st.get("count", 0) >= DAILY_CAP:
@@ -141,8 +155,26 @@ class ProactiveEngine:
         return not last or (today - date.fromisoformat(last)).days >= s.cooldown_days
 
     # ------------------------------------------------------------------ regole
-    async def candidates(self, uid: str, now: datetime, tz: str) -> list[Suggestion]:
-        """Proposte valide adesso, dalla più urgente."""
+    async def candidates(self, uid: str, now: datetime, tz: str, st: dict | None = None) -> list[Suggestion]:
+        """Proposte valide adesso, dalla più urgente; in fondo le email senza risposta. La riflessione del modello
+        (reflection.py) la chiama `tick` solo se nessuna di queste parte: costa una chiamata."""
+        out = await self._rules(uid, now, tz)
+        st = st if st is not None else self._state(await self.svc.store.settings(uid), now.date())
+        try:
+            out += await self._unanswered(uid, now, st)
+        except Exception:  # noqa: BLE001
+            log.exception("Proposte: controllo delle email senza risposta non riuscito")
+        return out
+
+    async def _reflection(self, uid: str, now: datetime, tz: str, st: dict) -> Suggestion | None:
+        try:
+            from .reflection import reflect
+            return await reflect(self, uid, now, tz, st)
+        except Exception:  # noqa: BLE001
+            log.exception("Proposte: riflessione non riuscita")
+            return None
+
+    async def _rules(self, uid: str, now: datetime, tz: str) -> list[Suggestion]:
         store, svc = self.svc.store, self.svc
         today, m = now.date(), now.hour * 60 + now.minute
         patterns = await store.habit_patterns(uid, tz, today)
@@ -265,8 +297,57 @@ class ProactiveEngine:
         label = self.svc.registry.label
         text = overview_text(data)
         return [Suggestion(f"advisor:{s.kind}", f"advisor:{s.key}", a.title, a.text(s), a.accept(s),
-                           a.accept_label, label(a.agent), signal=s, overview=text)
+                           a.accept_label, label(a.agent), signal=s, overview=text,
+                           act=a.act(s) if a.act else None, urgent=s.kind in ("leave", "train"))
                 for s, a in advisable(signals(data), now.hour * 60 + now.minute)]
+
+    async def _unanswered(self, uid: str, now: datetime, st: dict) -> list[Suggestion]:
+        """Email importante (già segnalata) senza una tua risposta da UNANSWERED_DAYS giorni: proposta di bozza.
+        Solo mittente e oggetto: il contenuto lo legge Comunicazioni se rispondi sì."""
+        g = getattr(self.svc, "google", None)
+        m = now.hour * 60 + now.minute
+        if g is None or not getattr(g, "enabled", False) or not 9 * 60 + 30 <= m <= 19 * 60:
+            return []
+        since = int((now - timedelta(days=10)).timestamp() * 1000)
+        limit = int((now - timedelta(days=UNANSWERED_DAYS)).timestamp() * 1000)
+        for e in reversed(await self.svc.store.events(uid, "mail.important", since)):
+            key = f"mail_unanswered:{e.get('id')}"
+            if e["ts"] > limit or key in st.get("sent", {}) or not e.get("from"):
+                continue
+            sent = await g.gmail.search(uid, f"in:sent to:{e['from']} after:{e['ts'] // 1000}", 1)
+            if sent:
+                continue
+            who = e.get("name") or e["from"]
+            days = (now - datetime.fromtimestamp(e["ts"] / 1000, now.tzinfo)).days
+            return [Suggestion(
+                "mail_unanswered", key, "Email senza risposta",
+                f"{days} giorni fa le ha scritto {who} («{e.get('subject', '')}») e non risulta una risposta. "
+                "Vuole che prepari una bozza?",
+                f"Prepara una bozza di risposta all'email di {who} con oggetto «{e.get('subject', '')}»: leggila prima, "
+                "poi mostrami la bozza da confermare.", "Sì, prepara la bozza", self.svc.registry.label("comunicazioni"),
+                cooldown_days=30)]
+        return []
+
+    async def _authorized(self, uid: str, s: Suggestion) -> bool:
+        auto = getattr(self.svc, "autonomy", None)
+        if auto is None:
+            return False
+        return await auto.check(uid, "proactive.act", {"title": s.title}) is not None
+
+    async def act(self, uid: str, s: Suggestion, st: dict, now: datetime) -> None:
+        """Iniziativa autorizzata: Alfred lo fa da solo (turno in background), poi lo dice e lo scrive nel registro."""
+        st["sent"][s.key] = now.date().isoformat()
+        st["count"] = st.get("count", 0) + 1
+        st["last_ts"] = int(now.timestamp())
+        await self.svc.store.update_settings(uid, {"proactive_state": st})
+        res = await self.svc.run_initiative(uid, s.title, s.act)
+        auto = self.svc.autonomy
+        rule = await auto.check(uid, "proactive.act", {"title": s.title})
+        await auto.record(uid, "proactive.act", s.title, (res.get("reply") or "")[:300], "auto",
+                          {"status": "failed" if res.get("error") else "done",
+                           "message": (res.get("reply") or "")[:300]}, rule.id if rule else None)
+        await self.svc.store.log_event(uid, "proactive.acted", {"rule": s.rule, "key": s.key})
+        log.info("Iniziativa %s per %s: %s", s.key, uid, "fatta" if not res.get("error") else "non riuscita")
 
     async def _trained_today(self, uid: str, today: date) -> bool:
         since = int((datetime.combine(today, datetime.min.time()) - timedelta(days=1)).timestamp() * 1000)

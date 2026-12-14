@@ -1529,6 +1529,11 @@ class AlfredService:
         text = f"{d['from']}: {d['subject']}"
         if d.get("attachment_name"):
             text += f" — allegato «{d['attachment_name']}»"
+        # per l'iniziativa: se tra qualche giorno non risulta una risposta, Alfred propone una bozza (proactive.py)
+        from .mail_habits import sender_name
+        await self.store.log_event(uid, "mail.important", {"id": data["id"], "from": sender_email(data.get("from")),
+                                                            "name": data.get("name") or sender_name(d["from"]),
+                                                            "subject": d["subject"][:200]})
         text += f"\nChieda «riassumimi l'email di {d['from'].split('<')[0].strip() or d['from']}» per i dettagli."
         await self.notify_user(uid, f"📎 {what.capitalize()} in arrivo", text, tag="mail")
         return True
@@ -1558,6 +1563,32 @@ class AlfredService:
         bits = [f"{len(turn.proposals)} da confermare"] if turn.proposals else []
         bits += [f"{len(turn.auto_actions)} fatte da sole"] if turn.auto_actions else []
         return "eseguita" + (f" ({', '.join(bits)})" if bits else "")
+
+    async def run_initiative(self, uid: str, title: str, instruction: str) -> dict:
+        """Iniziativa autorizzata (proactive.act): Alfred lavora in background come se l'utente avesse detto sì,
+        poi lo dice in chat («Ho preso l'iniziativa…») e con una push. Le azioni verso l'esterno chiedono conferma
+        (from_trigger), salvo autorizzazioni valide anche per le regole."""
+        from .auth import User
+        fam, _, member = uid.partition("_")
+        conn = _BackgroundConn(User(family_id=fam, member_id=member))
+        text = f"[Iniziativa di Alfred, autorizzata dall'utente: «{title}»] {instruction}"
+        try:
+            async with self.user_locks[uid]:
+                results, turn = await self._run_turn(conn, text, None, voice=False, from_trigger=True)
+                for r in results:
+                    if r.get("message"):
+                        r["message"] = f"**Ho preso l'iniziativa: {title}**\n{r['message']}"
+                await self._save_traces(uid, text, results)
+                await self._deliver(conn, results, turn, None)
+        except Exception as e:  # noqa: BLE001
+            log.exception("Iniziativa non riuscita per %s", uid)
+            await self.notify_user(uid, f"Iniziativa non riuscita: {title}",
+                                   "Volevo farlo da solo ma qualcosa è andato storto: me lo chieda quando vuole.",
+                                   tag="proactive")
+            return {"error": type(e).__name__}
+        reply = next((r["message"] for r in results if r.get("message")), "")
+        await self.push(uid, "✓ " + title, reply.split("\n", 1)[-1][:180], tag="proactive")
+        return {"reply": reply.split("\n", 1)[-1]}
 
     # ------------------------------------------------------------------ ingaggio di un esperto (delegate.py)
     async def delegate(self, uid: str, expert: str, task: str, user_text: str) -> None:
