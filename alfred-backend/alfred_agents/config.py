@@ -84,6 +84,8 @@ class Settings:
 
     # --- conversazione ---
     history_for_agents: int = field(default_factory=lambda: int(os.getenv("HISTORY_FOR_AGENTS", "12")))
+    # cartella dell'APK pubblicato dal CI (predefinita: <cartella del database>/app/android), app_updates.py
+    app_updates_dir: str = field(default_factory=lambda: os.getenv("APP_UPDATES_DIR", ""))
     history_kept: int = field(default_factory=lambda: int(os.getenv("HISTORY_KEPT", "60")))
     timezone: str = field(default_factory=lambda: os.getenv("ALFRED_TZ", "Europe/Rome"))
     default_city: str = field(default_factory=lambda: os.getenv("CONCIERGE_DEFAULT_CITY", "Roma"))

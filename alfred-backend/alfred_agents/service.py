@@ -1294,6 +1294,25 @@ class AlfredService:
         log.info("Briefing %s consegnato a %s (push %s)", kind, user_id, "inviata" if pushed else "NON inviata")
         return text
 
+    # ------------------------------------------------------------------ aggiornamento dell'app Android
+    app_updates = None
+
+    async def announce_app_update(self, rel) -> None:
+        """Versione nuova dell'APK: alle app collegate subito, ai telefoni con una push di soli dati (sveglia l'app
+        anche chiusa, senza notifica: la notifica la mostra l'app se serve un tocco per installare)."""
+        payload = rel.to_dict()
+        for uid, conns in list(self.hub.conns.items()):
+            for c in list(conns):
+                await c.send(P.envelope(P.APP_UPDATE, payload))
+        if self.fcm is None:
+            return
+        for uid in await self.store.user_ids():
+            for d in await self.store.devices(uid):
+                res = await self.fcm.send(d["token"], {"type": "app.update", "versionCode": str(rel.version_code),
+                                                       "versionName": rel.version_name})
+                if res == "unregistered":
+                    await self.store.remove_device(d["token"])
+
     async def push(self, user_id: str, title: str, body: str, tag: str = "briefing", dest: str = "chat") -> bool:
         """True se almeno un telefono l'ha ricevuta da FCM. Il motivo di un mancato invio finisce nel log."""
         if self.fcm is None:

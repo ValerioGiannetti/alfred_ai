@@ -50,6 +50,8 @@ class AlfredMessagingService : FirebaseMessagingService() {
                 repo.requestConcierge()
             }
             "chat" -> Notifications.push(this, data["title"] ?: "Alfred", data["body"], "chat")
+            // versione nuova dell'app: push di soli dati, l'app si aggiorna da sola (AppUpdater)
+            "app.update" -> container.updater.onAnnounced()
             else -> message.notification?.let {
                 Notifications.push(this, it.title ?: "Alfred", it.body, Notifications.routeFor(data["domain"]))
             }

@@ -106,6 +106,7 @@ object MsgType {
     const val RESEARCH_LIST = "research.list"
     const val RESEARCH_ITEM = "research.item"
     const val RESEARCH_CARD = "research.card"
+    const val APP_UPDATE = "app.update"            // server → app: versione nuova dell'APK (AppUpdater)
     const val CHAT_TYPING = "chat.typing"
     const val CHAT_ACK = "chat.ack"
     const val PLAN_DATA = "plan.data"

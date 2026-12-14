@@ -133,3 +133,4 @@ def error(message: str, code: str, domain: str | None = None) -> dict[str, Any]:
     if domain:
         p["domain"] = domain
     return envelope(ERROR, p)
+APP_UPDATE = "app.update"                  # server → app Android: {versionCode, versionName, sha256, size, notes, url}
