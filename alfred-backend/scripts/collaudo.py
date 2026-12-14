@@ -8,12 +8,15 @@ Prova, una per una:
   ambiente     variabili, database scrivibile, Qdrant, modello di segmentazione del corpo
   groq         una risposta del modello veloce e di quello principale
   router       12 frasi tipiche → esperto giusto (compreso un progetto che parla di battito)
+  domini       una frase per ognuno dei 19 esperti: router da solo e con le reti di sicurezza (routing_cues)
   ingegneri    una domanda a ciascuno dei 4 ingegneri, con i loro strumenti di calcolo
   cad          un modello build123d nella sandbox, GLB e pacchetto di stampa
   corpo        ricostruzione 3D da un giro simulato (sagome, giro, colori)
   scoperta     una mini missione evolutiva vera (6 programmi) sul problema dei cerchi
   server       (con COLLAUDO_TOKEN) il server in esecuzione via WebSocket: ping, chat, progetti, consumi
   chiavi       controllo delle chiavi (età, esposte, nei log)
+  backup       un backup vero in una cartella temporanea (database + memoria, senza progetti), cifrato con
+               BACKUP_KEY, poi la prova di ripristino; controlla anche il permesso Drive dell'amministratore
 
 Alla fine: tabella con esito, tempo e costo; il dettaglio in /data/collaudo-<data>.json. Niente di quello che fa
 il collaudo finisce nei dati della famiglia (database temporaneo), tranne la prova "server", che usa l'utente del
@@ -255,13 +258,83 @@ async def t_chiavi(db):
                                else f"{len(r['keys'])} chiavi, nessuna da cambiare"), {}
 
 
+DOMAIN_SET = [
+    ("agenda", "Cosa ho in calendario giovedì?"), ("comunicazioni", "Ho mail nuove con allegati?"),
+    ("briefing", "Ultime notizie di economia"), ("nutritionist", "Ho mangiato una pizza ieri sera, va bene?"),
+    ("personal_trainer", "Oggi niente palestra, sposta l'allenamento"), ("cuoco", "Cosa cucino stasera con le zucchine?"),
+    ("spesa", "Aggiungi il caffè alla lista della spesa"), ("casa", "Quando va fatta la revisione della caldaia?"),
+    ("finanze", "Quanto ho speso questo mese?"), ("pratiche", "Come si disdice il contratto della palestra?"),
+    ("concierge", "Trovami un ristorante giapponese per sabato"), ("viaggi", "Cercami un volo per Barcellona a maggio"),
+    ("istruzione", "Ripassiamo l'inglese"), ("meccanica", "Verifica dei bulloni M8 di una staffa a sbalzo"),
+    ("elettrica", "Che resistenza metto per un LED rosso a 5 V?"),
+    ("informatica", "Rivedi questa funzione Python che cerca i duplicati"),
+    ("biochimica", "Preparami 1 L di tampone Tris 50 mM a pH 7,5"), ("devops", "Il sito non si apre, è giù?"),
+    ("officina", "Riprendi il progetto degli occhiali con display"),
+]
+
+
+async def t_domini(brain):
+    """Il router da solo e con le reti di sicurezza: quanti domini arrivano all'esperto giusto."""
+    from langchain_core.messages import HumanMessage
+    raw_ok = full_ok = 0
+    wrong = []
+    for exp, text in DOMAIN_SET:
+        h = [HumanMessage(content=text)]
+        raw = await brain._route_inner(h, CTX, h[-1])
+        full = await brain.route(h, CTX)
+        raw_ok += exp in {a.expert for a in raw.assignments}
+        got = {a.expert for a in full.assignments}
+        full_ok += exp in got
+        if exp not in got:
+            wrong.append(f"{exp}: «{text[:35]}» → {sorted(got) or ['alfred']}")
+        await asyncio.sleep(0.3)
+    n = len(DOMAIN_SET)
+    detail = f"router da solo {raw_ok}/{n}, con le reti {full_ok}/{n}" + (" · " + "; ".join(wrong) if wrong else "")
+    return full_ok == n, detail, {"wrong": wrong, "raw_ok": raw_ok, "full_ok": full_ok}
+
+
+async def t_backup(settings):
+    """Backup vero (senza progetti) in una cartella temporanea, cifrato, poi la prova di ripristino."""
+    import shutil
+    from alfred_agents import backup as bk
+    data = Path(settings.db_path).parent
+    tmp = Path(tempfile.mkdtemp(prefix="collaudo-backup-"))
+    try:
+        b = bk.Backup(bk.Sources(data, bk.find_databases(data, [settings.db_path, settings.checkpoint_db]), None,
+                                 settings.qdrant_url, settings.qdrant_api_key),
+                      tmp, os.getenv("BACKUP_KEY") or None, tz=settings.timezone)
+        res = await b.run("collaudo")
+        if not res["ok"]:
+            return False, f"backup non riuscito: {res['error']}", {}
+        v = await b.verify()
+        notes = [f"{res['size'] / 1e6:.1f} MB, {res['db']} database, {res['qdrant']} collection",
+                 "cifrato" if os.getenv("BACKUP_KEY") else "NON cifrato (manca BACKUP_KEY)",
+                 f"ripristino {'ok' if v['ok'] else 'FALLITO'}: {v['message']}"]
+        admin = os.getenv("BACKUP_GOOGLE_USER", "").replace("/", "_", 1) or \
+            next(iter(sorted(a.replace("/", "_", 1) for a in os.getenv("DEVOPS_ADMINS", "").split(",") if a)), "")
+        if admin:
+            from alfred_google import DRIVE_SCOPE, GoogleAuth, GoogleConfig
+            from alfred_agents.store import Store
+            st = await Store(settings.db_path).open()
+            try:
+                ga = GoogleAuth(GoogleConfig(), st.db)
+                notes.append("Drive: permesso ok" if await ga.has_scope(admin, DRIVE_SCOPE)
+                             else f"Drive: {admin} deve ricollegare Google dall'app")
+                await ga.aclose()
+            finally:
+                await st.close()
+        return v["ok"] and bool(os.getenv("BACKUP_KEY")), " · ".join(notes), {}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- main
 
 async def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rapido", action="store_true", help="salta la missione di scoperta")
     ap.add_argument("--solo", help="una sola prova: ambiente, groq, router, ingegneri, cad, corpo, scoperta, "
-                                   "server, chiavi")
+                                   "server, chiavi, domini, backup")
     args = ap.parse_args()
 
     from alfred_agents import usage
@@ -279,6 +352,7 @@ async def main() -> int:
     brain = GroqBrain(settings, registry, build_tools(registry))
 
     plan = [("ambiente", t_ambiente, settings), ("groq", t_groq, brain), ("router", t_router, brain),
+            ("domini", t_domini, brain),
             ("ingegneri", t_ingegneri, brain), ("cad", t_cad), ("corpo", t_corpo)]
     if not args.rapido:
         plan.append(("scoperta", t_scoperta, settings, store.db))
@@ -286,6 +360,7 @@ async def main() -> int:
     if token:
         plan.append(("server", t_server, token))
     plan.append(("chiavi", t_chiavi, store.db))
+    plan.append(("backup", t_backup, settings))
     if args.solo:
         plan = [p for p in plan if p[0] == args.solo]
 

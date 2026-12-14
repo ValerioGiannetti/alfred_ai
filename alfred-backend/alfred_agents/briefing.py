@@ -314,6 +314,18 @@ def briefing_text(data: dict[str, Any]) -> str:
     dv = data.get("devops")
     if dv:
         lines.append("Server: " + ("PROBLEMI — " + "; ".join(dv["problems"]) if dv["problems"] else "tutto ok"))
+        if dv.get("backup"):
+            lines.append("Backup: " + dv["backup"])
+        wk = dv.get("week")
+        if wk:
+            parts = []
+            if "actions" in wk:
+                parts.append(f"{wk['actions']} azioni fatte da solo"
+                             + (f" ({', '.join(f'{k}: {n}' for k, n in wk['by'])})" if wk.get("by") else "")
+                             + (f", {wk['failed']} non riuscite" if wk.get("failed") else ""))
+            if "backups" in wk:
+                parts.append(f"backup riusciti {wk['backups_ok']} su {wk['backups']}")
+            lines.append("Settimana di Alfred (riepilogo della domenica, dillo in breve): " + "; ".join(parts))
         gh = dv.get("github")
         if gh:
             lines.append(f"GitHub: {gh['review']} PR da revisionare, {gh['assigned']} issue assegnate"

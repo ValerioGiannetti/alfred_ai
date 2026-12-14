@@ -303,6 +303,27 @@ async def build_services():
             cleaner.notify = _cleanup_alarm
             cleaner.start()
             stack.push_async_callback(cleaner.stop)
+            devops.cleaner = cleaner              # disco quasi pieno: svuota il cestino scaduto da solo
+        # backup notturni cifrati, copia su Google Drive, prova di ripristino la domenica (backup.py)
+        from alfred_agents import backup as backup_mod
+        data_dir = Path(settings.db_path).parent
+        admins = sorted(devops.admins)
+        drive_user = (os.getenv("BACKUP_GOOGLE_USER", "").replace("/", "_", 1) or (admins[0] if admins else None))
+        from alfred_google import DRIVE_SCOPE
+        svc.backup = backup_mod.Backup(
+            backup_mod.Sources(data_dir, backup_mod.find_databases(data_dir, [settings.db_path, settings.checkpoint_db]),
+                               Path(settings.projects_dir) if settings.projects_dir else None,
+                               settings.qdrant_url, settings.qdrant_api_key),
+            Path(os.getenv("BACKUP_DIR") or data_dir / "backup"), os.getenv("BACKUP_KEY") or None,
+            tz=settings.timezone, at=os.getenv("BACKUP_TIME", "03:30"),
+            drive=google.drive if gcfg.enabled else None, drive_user=drive_user,
+            has_drive_scope=lambda uid: google_auth.has_scope(uid, DRIVE_SCOPE))
+        backup_mod.configure(svc.backup, lambda uid: uid in devops.admins)
+        devops.backup = svc.backup
+        devops.autonomy = svc.autonomy
+        if os.getenv("BACKUP", "on").lower() not in ("off", "0", "false"):
+            svc.backup.start()
+            stack.push_async_callback(svc.backup.stop)
         # obiettivi lunghi (goals.py): piani a passi che Alfred segue per giorni, in background
         from alfred_agents import goals as goals_mod
         svc.goals = goals_mod.GoalStore(store.db)
