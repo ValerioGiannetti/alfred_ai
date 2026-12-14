@@ -90,6 +90,10 @@ data class AppSettings(
     val followUp: Boolean = true,
     /** Comandi vocali trascritti sul server (Whisper di Groq): molto più precisi di Vosk; senza rete resta Vosk. */
     val cloudStt: Boolean = true,
+    /** Voce naturale generata dal server (Google Chirp 3 HD); senza rete o senza server, la voce di Android. */
+    val cloudTts: Boolean = true,
+    /** Voce del server scelta (es. "it-IT-Chirp3-HD-Charon"); null = quella predefinita del server. */
+    val cloudVoice: String? = null,
     /** Voce del TTS (nome tecnico); null = predefinita del sistema. */
     val ttsVoice: String? = null,
     val ttsRate: Float = 1.0f,
@@ -146,6 +150,8 @@ class SettingsRepository(private val context: Context) {
         val BRIEF_PM_TIME = stringPreferencesKey("briefing_evening_time")
         val AUTO_UPDATE = booleanPreferencesKey("auto_update")
         val CLOUD_STT = booleanPreferencesKey("cloud_stt")
+        val CLOUD_TTS = booleanPreferencesKey("cloud_tts")
+        val CLOUD_VOICE = stringPreferencesKey("cloud_voice")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p: Preferences ->
@@ -181,6 +187,8 @@ class SettingsRepository(private val context: Context) {
             addressAs = p[Keys.ADDRESS_AS] ?: "signore",
             followUp = p[Keys.FOLLOW_UP] ?: true,
             cloudStt = p[Keys.CLOUD_STT] ?: true,
+            cloudTts = p[Keys.CLOUD_TTS] ?: true,
+            cloudVoice = p[Keys.CLOUD_VOICE],
             ttsVoice = p[Keys.VOICE],
             ttsRate = p[Keys.RATE] ?: 1.0f,
             ttsPitch = p[Keys.PITCH] ?: 1.0f,
@@ -263,6 +271,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setFollowUp(enabled: Boolean) = context.dataStore.edit { it[Keys.FOLLOW_UP] = enabled }
 
     suspend fun setCloudStt(enabled: Boolean) = context.dataStore.edit { it[Keys.CLOUD_STT] = enabled }
+
+    suspend fun setCloudTts(enabled: Boolean, voice: String?) = context.dataStore.edit {
+        it[Keys.CLOUD_TTS] = enabled
+        if (voice == null) it.remove(Keys.CLOUD_VOICE) else it[Keys.CLOUD_VOICE] = voice
+    }
 
     suspend fun setAutoUpdate(enabled: Boolean) = context.dataStore.edit { it[Keys.AUTO_UPDATE] = enabled }
 

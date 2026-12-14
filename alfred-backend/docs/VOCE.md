@@ -112,3 +112,57 @@ risposta.
 
 La parte Android si prova sul telefono. Nel Logcat, con il tag `AlfredVoice`, compare la riga
 «Comando: Vosk «…» · server «…»», utile per confrontare le due trascrizioni.
+
+## Voce più naturale (2): voce di Google generata dal server, frase per frase
+
+### Server — `alfred_agents/tts.py`, `POST /voice/tts`, `GET /voice/tts/info`
+- `GoogleTTS.synth(text, voice, rate)` restituisce l'MP3 di **una frase** con Google Cloud Text-to-Speech, voce
+  **Chirp 3 HD** italiana (predefinita `it-IT-Chirp3-HD-Charon`, maschile). La voce si cambia con
+  `GOOGLE_TTS_VOICE`, oppure dall'app.
+- **Accesso** (uno dei due):
+  - `GOOGLE_TTS_API_KEY`: una chiave API del progetto Google con la sola «Cloud Text-to-Speech API»;
+  - in mancanza, l'account di servizio di Firebase già configurato (`FIREBASE_SERVICE_ACCOUNT`), con l'ambito
+    `cloud-platform` (`fcm.FcmSender.scope`).
+- **Cache** su disco in `tts_cache/`: le frasi ripetute (saluto, «un momento, signore») non si pagano due volte.
+  Al massimo `TTS_CACHE_MB` (200 MB); quando si supera, si tolgono prima i file usati meno di recente.
+- **Costi**: i caratteri si contano per mese in `tts_usage.json`. Oltre `TTS_MONTHLY_CHARS` (900.000) il server
+  risponde 429 e il telefono usa la voce di Android fino al mese dopo. `GET /voice/tts/info` mostra voce, voci
+  disponibili e consumi del mese.
+- **Errori**: Google che rifiuta (API non abilitata, chiave sbagliata) → 502; voce non configurata → 503; sempre
+  solo con il token della famiglia. `VOICE_TTS=off` spegne la voce del server.
+
+### App — `voice/AlfredTts.kt`
+- `speak()` con la voce del server attiva:
+  - divide il testo in frasi; la prima resta da sola, così arriva prima, le successive si raggruppano;
+  - le chiede tutte subito al server, in parallelo;
+  - **suona la prima appena arriva**, mentre le altre si scaricano;
+  - avvisa di inizio e fine come prima, così il microfono si ferma mentre parla e la conversazione continua
+    funziona uguale.
+- **Mai muto**: se una frase non arriva (rete, 429, 502), il resto e la coda vanno alla voce di Android, e per 5
+  minuti non si riprova il server.
+- **Impostazioni → Voce di Alfred**:
+  - «Voce naturale», acceso di default;
+  - 7 voci da scegliere (4 maschili, 3 femminili): toccandone una la si sente;
+  - le voci del telefono restano come riserva.
+
+Il testo non comincia ad arrivare prima che Alfred abbia finito di pensare: la risposta si genera ancora tutta
+insieme. Quello che cambia è che la voce parte appena è pronta la prima frase, invece di aspettare tutto l'audio.
+
+### Da fare una volta
+1. Google Cloud Console (stesso progetto di Firebase) → API e servizi → Libreria → **Cloud Text-to-Speech API**
+   → Abilita. Serve la fatturazione attiva sul progetto; le voci Chirp 3 HD hanno una quota gratuita mensile.
+2. Scegli uno dei due accessi:
+   - **niente**: se `FIREBASE_SERVICE_ACCOUNT` è già nel `.env`, usa quello;
+   - oppure Credenziali → Crea credenziali → Chiave API, con «Limita chiave» alla sola Cloud Text-to-Speech API,
+     e nel `.env` `GOOGLE_TTS_API_KEY=…`.
+3. `docker compose up -d alfred`, poi nell'app tocca una voce in Impostazioni → Voce di Alfred.
+
+### Test
+`alfred-backend/tests/test_tts.py`:
+- sintesi con voce e velocità;
+- la cache evita una seconda chiamata;
+- una voce non valida torna a quella predefinita;
+- limite mensile, con le frasi in cache ancora disponibili;
+- cache limitata;
+- account di servizio;
+- endpoint: token, 400, 429, 503, 502 e informazioni.

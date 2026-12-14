@@ -108,6 +108,7 @@ class AlfredListenerService : Service(), RecognitionListener {
             container.settings.settings.collect {
                 settings = it
                 tts?.configure(it.ttsVoice, it.ttsRate, it.ttsPitch)
+                tts?.configureCloud(it.cloudTts, it.serverUrl, it.authToken, it.cloudVoice)
                 // Ascolto disattivato (dalle Impostazioni, dalla top bar o altrove): se il servizio sta solo
                 // aspettando "Alfred" si spegne da solo, senza dipendere dall'app aperta.
                 if (!it.alwaysListening && mode == Mode.WAKE && speechService != null) {
