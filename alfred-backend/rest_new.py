@@ -326,6 +326,14 @@ async def build_services():
         if os.getenv("BACKUP", "on").lower() not in ("off", "0", "false"):
             svc.backup.start()
             stack.push_async_callback(svc.backup.stop)
+        # voce di Alfred generata sul server (Google Chirp 3 HD / Neural2), frase per frase (tts.py)
+        from alfred_agents.tts import GoogleTTS
+        svc.tts = GoogleTTS.from_env(Path(settings.db_path).parent)
+        if svc.tts is not None:
+            stack.push_async_callback(svc.tts.aclose)
+        else:
+            log.info("Voce di Google non configurata (GOOGLE_TTS_API_KEY o FIREBASE_SERVICE_ACCOUNT): il telefono usa "
+                     "la voce di Android")
         # obiettivi lunghi (goals.py): piani a passi che Alfred segue per giorni, in background
         from alfred_agents import goals as goals_mod
         svc.goals = goals_mod.GoalStore(store.db)
@@ -463,6 +471,40 @@ def create_app(services=build_services) -> FastAPI:
         except httpx.HTTPError as e:
             log.warning("Trascrizione vocale non riuscita: %s", e)
             raise HTTPException(status_code=502, detail="trascrizione non disponibile") from None
+
+    @app.get("/voice/tts/info")
+    async def voice_tts_info(authorization: str | None = Header(default=None)):
+        """La voce del server: attiva o no, voce predefinita, voci tra cui scegliere, consumi del mese."""
+        from alfred_agents import tts as tts_mod
+        if app.state.auth.authenticate(authorization) is None:
+            raise HTTPException(status_code=401)
+        t = getattr(app.state.alfred, "tts", None)
+        if t is None:
+            return {"enabled": False, "voices": tts_mod.VOICES}
+        u = t.usage()
+        return {"enabled": True, "voice": t.voice, "voices": tts_mod.VOICES,
+                "usage": {"month": u["month"], "chars": u["chars"], "limit": t.monthly_chars, "cached": u["cached"]}}
+
+    @app.post("/voice/tts")
+    async def voice_tts(body: dict, authorization: str | None = Header(default=None)):
+        """Audio MP3 di una frase con la voce di Alfred (alfred_agents/tts.py)."""
+        from alfred_agents import tts as tts_mod
+        if app.state.auth.authenticate(authorization) is None:
+            raise HTTPException(status_code=401)
+        t = getattr(app.state.alfred, "tts", None)
+        if t is None:
+            raise HTTPException(status_code=503, detail="voce del server non configurata")
+        text = str(body.get("text") or "")
+        if not text.strip() or len(text) > tts_mod.MAX_TEXT:
+            raise HTTPException(status_code=400, detail="testo vuoto o troppo lungo")
+        try:
+            audio = await t.synth(text, body.get("voice"), float(body.get("rate") or 1.0))
+        except tts_mod.LimitReached as e:
+            raise HTTPException(status_code=429, detail=str(e)) from None
+        except (httpx.HTTPError, KeyError, ValueError) as e:
+            log.warning("Voce del server non riuscita: %s", e)
+            raise HTTPException(status_code=502, detail="voce non disponibile") from None
+        return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/health")
     async def health():

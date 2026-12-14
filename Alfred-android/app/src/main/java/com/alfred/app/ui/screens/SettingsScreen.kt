@@ -825,6 +825,15 @@ private fun VoiceTestDialog(check: com.alfred.app.voice.VoiceCheck?, threshold: 
 }
 
 /** Saluto, scelta della voce (con anteprima), velocità e tono. */
+/** Voci del server (backend tts.VOICES): Chirp 3 HD italiane. */
+private val CLOUD_VOICES = listOf(
+    "it-IT-Chirp3-HD-Charon" to "Charon (uomo)", "it-IT-Chirp3-HD-Orus" to "Orus (uomo)",
+    "it-IT-Chirp3-HD-Iapetus" to "Iapetus (uomo)", "it-IT-Chirp3-HD-Fenrir" to "Fenrir (uomo)",
+    "it-IT-Chirp3-HD-Kore" to "Kore (donna)", "it-IT-Chirp3-HD-Aoede" to "Aoede (donna)",
+    "it-IT-Chirp3-HD-Leda" to "Leda (donna)",
+)
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AlfredVoiceSection(settings: AppSettings, vm: MainViewModel) {
     val context = LocalContext.current
@@ -841,6 +850,12 @@ private fun AlfredVoiceSection(settings: AppSettings, vm: MainViewModel) {
 
     fun play(voice: String?) {
         preview.configure(voice, rate, pitch)
+        preview.configureCloud(false, settings.serverUrl, settings.authToken, null)     // voci del telefono
+        preview.speak(greetingText, flush = true)
+    }
+    fun playCloud(voice: String?) {
+        preview.configure(selected, rate, pitch)
+        preview.configureCloud(true, settings.serverUrl, settings.authToken, voice)
         preview.speak(greetingText, flush = true)
     }
     fun save() = vm.setTtsVoice(selected, rate, pitch)
@@ -852,6 +867,27 @@ private fun AlfredVoiceSection(settings: AppSettings, vm: MainViewModel) {
             checked = settings.greetingEnabled,
             onChange = { vm.setGreeting(it) },
         )
+        SwitchRow(
+            title = "Voce naturale",
+            subtitle = if (settings.cloudTts) "Voce di Google generata dal tuo server, frase per frase: comincia a parlare " +
+                "appena è pronta la prima. Senza rete usa la voce del telefono qui sotto."
+                else "Solo la voce del telefono",
+            checked = settings.cloudTts,
+            onChange = { vm.setCloudTts(it, settings.cloudVoice) },
+        )
+        if (settings.cloudTts) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CLOUD_VOICES.forEach { (name, label) ->
+                    androidx.compose.material3.FilterChip(
+                        selected = (settings.cloudVoice ?: CLOUD_VOICES[0].first) == name,
+                        onClick = { vm.setCloudTts(true, name); playCloud(name) },
+                        label = { Text(label) },
+                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = OrangeSoft),
+                    )
+                }
+            }
+            Text("Tocca una voce per sentirla.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
         Text("Come ti chiama", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("signore" to "Signore", "signora" to "Signora", "nome" to "Per nome").forEach { (key, label) ->

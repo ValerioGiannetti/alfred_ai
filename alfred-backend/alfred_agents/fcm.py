@@ -27,6 +27,8 @@ def _b64(b: bytes) -> str:
 
 
 class FcmSender:
+    scope = FCM_SCOPE          # tts.py riusa l'account di servizio con l'ambito cloud-platform
+
     def __init__(self, service_account: dict[str, Any], http: httpx.AsyncClient | None = None):
         self.sa = service_account
         self.project_id = service_account["project_id"]
@@ -49,7 +51,7 @@ class FcmSender:
     def _jwt(self) -> str:
         now = int(time.time())
         header = {"alg": "RS256", "typ": "JWT"}
-        claims = {"iss": self.sa["client_email"], "scope": FCM_SCOPE,
+        claims = {"iss": self.sa["client_email"], "scope": self.scope,
                   "aud": self.sa.get("token_uri", "https://oauth2.googleapis.com/token"), "iat": now, "exp": now + 3600}
         signing_input = f"{_b64(json.dumps(header).encode())}.{_b64(json.dumps(claims).encode())}".encode()
         sig = self._key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
