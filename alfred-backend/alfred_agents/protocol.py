@@ -137,3 +137,7 @@ APP_UPDATE = "app.update"                  # server → app Android: {versionCod
 GOALS_REQUEST = "goals.request"            # client → server: {}
 GOALS_ACTION = "goals.action"              # client → server: {id, action: pause|resume|cancel|complete}
 GOALS_DATA = "goals.data"                  # server → client: {goals: [...], enabled, message?}
+# rubrica del telefono (contacts.py): la rubrica intera resta sul telefono
+CONTACTS_LOOKUP = "contacts.lookup"        # server → app Android: {reqId, query}
+CONTACTS_RESULT = "contacts.result"        # app → server: {reqId, matches: [{name, phones, emails}] | error: off|denied}
+CONTACTS_SYNC = "contacts.sync"            # app → server: {birthdays: [{name, month, day, year?}]} oppure {clear: true}

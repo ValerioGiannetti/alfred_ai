@@ -40,8 +40,9 @@ class Signal:
 
 
 class DayOverview:
-    def __init__(self, builder, ttl_s: float = 600, health=None, projects=None):
+    def __init__(self, builder, ttl_s: float = 600, health=None, projects=None, contacts=None):
         self.b = builder
+        self.contacts = contacts     # compleanni dalla rubrica del telefono (contacts.py)
         self.health = health
         self.projects = projects
         self.ttl_s = ttl_s
@@ -75,6 +76,7 @@ class DayOverview:
             "money": self.b._money(user_id),
             "health": self.health.overview(user_id, today) if self.health is not None else none(),
             "projects": self.projects.overview(user_id) if self.projects is not None else none(),
+            "birthdays": self.contacts.overview(user_id, today) if self.contacts is not None else none(),
         }
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
         data: dict[str, Any] = {"now": now.strftime("%Y-%m-%d %H:%M"), "tz": tz}
@@ -166,6 +168,9 @@ def overview_text(data: dict[str, Any]) -> str:
         ht = health_text(h)
         if ht:
             lines.append(f"Salute da Health Connect (valori indicativi, non diagnosi): {ht}")
+    for b in (data.get("birthdays") or [])[:4]:
+        lines.append(f"Compleanno {'oggi' if b['in_days'] == 0 else 'domani'}: {b['name']}"
+                     + (f" ({b['age']} anni)" if b.get("age") else "") + " (dalla rubrica)")
     for p in (data.get("projects") or [])[:3]:
         lines.append(f"Progetto {p['title']}: passi {p['done']}/{p['total']}"
                      + (f", prossimo: {p['next']}" if p.get("next") else "")
@@ -312,6 +317,14 @@ def signals(data: dict[str, Any]) -> list[Signal]:
                               f"{when.capitalize()} in agenda: \"{bd.get('title')}\"",
                               {"title": bd.get("title"), "when": when}))
             break
+    else:   # niente in agenda: i compleanni salvati nella rubrica del telefono
+        bds = sorted(data.get("birthdays") or [], key=lambda b: b.get("in_days", 9))
+        if bds:
+            b = bds[0]
+            when = "oggi" if b.get("in_days") == 0 else "domani"
+            title = f"Compleanno di {b['name']}" + (f" ({b['age']} anni)" if b.get("age") else "")
+            out.append(Signal("birthday", f"{today_}:birthday-{b['name']}", ("rubrica",),
+                              f"{when.capitalize()} compie gli anni {b['name']}", {"title": title, "when": when}))
     # 14. meteo estremo domani (temporali, neve, grandine, caldo o gelo forte)
     wt = data.get("weather_tomorrow") or {}
     desc = str(wt.get("desc") or "")

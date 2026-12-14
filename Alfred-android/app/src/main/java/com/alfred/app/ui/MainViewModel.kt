@@ -45,6 +45,11 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     val kcalAlerts = c.progress.kcalAlerts
     fun setProactive(enabled: Boolean) = viewModelScope.launch { c.settings.setProactive(enabled) }
     /** Accesa dopo i permessi di Health Connect; spenta → il server cancella i riepiloghi. */
+    fun setShareContacts(enabled: Boolean) = viewModelScope.launch {
+        c.settings.setShareContacts(enabled)
+        if (enabled) repo.syncContacts(force = true) else repo.clearContacts()
+    }
+
     fun setShareHealth(enabled: Boolean) = viewModelScope.launch {
         c.settings.setShareHealth(enabled)
         if (enabled) repo.syncHealth(force = true) else repo.clearHealth()

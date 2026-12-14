@@ -413,6 +413,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .review import REVIEW_TOOLS
     from .cleanup import CLEANUP_TOOLS
     from .backup import BACKUP_TOOLS
+    from .contacts import CONTACT_TOOLS
     from .delegate import DELEGATE_TOOLS
     auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
     from .cad.tools import CAD_TOOLS
@@ -431,7 +432,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         "personal_trainer": [calculate_bmi, body_scans, _delete_tool("training", "di allenamento"), web_search],
         "concierge": [search_concierge, propose_booking],
         "agenda": at.AGENDA_TOOLS + auto_tools,
-        "comunicazioni": at.MAIL_TOOLS + auto_tools,
+        "comunicazioni": at.MAIL_TOOLS + CONTACT_TOOLS + auto_tools,
         "briefing": at.BRIEFING_TOOLS + [news_today],
         "spesa": ht.SHOPPING_TOOLS,
         "casa": ht.HOME_TOOLS + [t for t in auto_tools if t.name.startswith("trigger_")],

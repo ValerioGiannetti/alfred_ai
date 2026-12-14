@@ -26,6 +26,7 @@ import com.alfred.app.reminders.ReminderScheduler
 import com.alfred.app.voice.Notifications
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -781,6 +782,41 @@ class AlfredRepository(
     }
     private var pendingHealthClear = false
 
+    // ---------- rubrica: ricerca su richiesta del server e compleanni ----------
+
+    private var lastContactsSync = 0L
+    private var pendingContactsClear = false
+
+    /** Il server chiede un nome: si risponde con al massimo 5 contatti, solo se la rubrica è accesa. */
+    private fun answerContactsLookup(req: com.alfred.app.net.ContactsLookup) = scope.launch(Dispatchers.IO) {
+        val on = settingsRepo.settings.first().shareContacts && com.alfred.app.contacts.PhoneContacts.granted(appContext)
+        val res = if (!on) com.alfred.app.net.ContactsResult(req.reqId, error = "off")
+        else runCatching { com.alfred.app.contacts.PhoneContacts.search(appContext, req.query) }.fold(
+            { com.alfred.app.net.ContactsResult(req.reqId, it) },
+            { com.alfred.app.net.ContactsResult(req.reqId, error = "failed") },
+        )
+        socket.send(Envelope.of(MsgType.CONTACTS_RESULT, res))
+    }
+
+    /** Compleanni della rubrica al server: al massimo una volta al giorno (force: subito). */
+    fun syncContacts(force: Boolean = false) = scope.launch(Dispatchers.IO) {
+        if (!settingsRepo.settings.first().shareContacts || !com.alfred.app.contacts.PhoneContacts.granted(appContext)) {
+            return@launch
+        }
+        val now = System.currentTimeMillis()
+        if (!force && now - lastContactsSync < 24 * 3600_000L) return@launch
+        val bds = runCatching { com.alfred.app.contacts.PhoneContacts.birthdays(appContext) }.getOrNull() ?: return@launch
+        if (socket.send(Envelope.of(MsgType.CONTACTS_SYNC, com.alfred.app.net.ContactsSync(bds)))) lastContactsSync = now
+    }
+
+    /** Rubrica spenta: il server cancella i compleanni. */
+    fun clearContacts() {
+        lastContactsSync = 0L
+        if (!socket.send(Envelope.of(MsgType.CONTACTS_SYNC, com.alfred.app.net.ContactsSync(clear = true)))) {
+            pendingContactsClear = true
+        }
+    }
+
     // ---------- dispensa (condivisa dalla famiglia) e codici a barre ----------
 
     private val _pantry = MutableStateFlow<List<com.alfred.app.net.PantryItem>?>(null)
@@ -987,6 +1023,11 @@ class AlfredRepository(
             pendingHealthClear = false
         }
         syncHealth(force = true)
+        if (pendingContactsClear &&
+            socket.send(Envelope.of(MsgType.CONTACTS_SYNC, com.alfred.app.net.ContactsSync(clear = true)))) {
+            pendingContactsClear = false
+        }
+        syncContacts()
     }
 
     private fun setStatus(id: String, status: MsgStatus) = _messages.update { list ->
@@ -1051,6 +1092,10 @@ class AlfredRepository(
                 val visible = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
                     .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                 if (!visible) Notifications.push(appContext, it.title, it.summary + " — apri Alfred per confermare", "chat")
+            }
+
+            MsgType.CONTACTS_LOOKUP -> env.decodePayload<com.alfred.app.net.ContactsLookup>()?.let {
+                answerContactsLookup(it)
             }
 
             MsgType.ACTION_RESULT -> env.decodePayload<com.alfred.app.net.ActionResult>()?.let {
