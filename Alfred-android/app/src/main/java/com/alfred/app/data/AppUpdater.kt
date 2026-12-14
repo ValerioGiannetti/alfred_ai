@@ -71,6 +71,8 @@ class AppUpdater(
         data class NeedsPermission(val rel: Release) : State
         /** Aggiornamento automatico spento: c'è una versione nuova da installare a mano. */
         data class Available(val rel: Release) : State
+        /** Versione nuova, ma si è su rete a consumo: si scarica appena c'è il Wi-Fi (o a mano). */
+        data class WaitingWifi(val rel: Release) : State
         data class Failed(val message: String) : State
     }
 
@@ -136,6 +138,11 @@ class AppUpdater(
             _state.value = State.Available(rel)
             return
         }
+        if (!manual && metered()) {          // automatico: solo in Wi-Fi (a mano si può anche con i dati)
+            _state.value = State.WaitingWifi(rel)
+            watchWifi()
+            return
+        }
         val apk = download(base, s.authToken, rel)
         _state.value = State.Ready(rel)
         if (manual || !inForeground()) install(apk, rel)
@@ -192,6 +199,7 @@ class AppUpdater(
             is State.Ready -> st.rel
             is State.NeedsPermission -> st.rel
             is State.Available -> st.rel
+            is State.WaitingWifi -> { check(manual = true); return }
             else -> return
         }
         val f = File(dir, "alfred-${rel.versionCode}.apk")
@@ -237,6 +245,30 @@ class AppUpdater(
 
     internal fun onInstallFailed(message: String) {
         _state.value = State.Failed(message)
+    }
+
+    private fun metered(): Boolean {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        return cm.isActiveNetworkMetered
+    }
+
+    private var wifiWatch: android.net.ConnectivityManager.NetworkCallback? = null
+
+    /** Appena arriva una rete non a consumo (Wi-Fi), si riprova a scaricare. */
+    private fun watchWifi() {
+        if (wifiWatch != null) return
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                    _state.value is State.WaitingWifi) {
+                    runCatching { cm.unregisterNetworkCallback(this) }
+                    wifiWatch = null
+                    onAnnounced()
+                }
+            }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(cb); wifiWatch = cb }
     }
 
     private fun inForeground() =

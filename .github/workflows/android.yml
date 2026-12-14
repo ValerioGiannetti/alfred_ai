@@ -80,33 +80,15 @@ jobs:
             echo "::warning::Manca la chiave fissa (ANDROID_KEYSTORE_B64/ANDROID_KEYSTORE_PASSWORD): APK firmato con la chiave di debug, niente aggiornamento automatico"
           fi
 
-      # modelli vocali Vosk (~100 MB, fuori dal repo): senza, l'app non sente «Alfred». In cache: si scaricano
-      # solo quando cambia lo script
-      - name: Modelli vocali (cache)
-        id: vosk
-        uses: actions/cache@v4
-        with:
-          path: |
-            Alfred-android/app/src/main/assets/model-it
-            Alfred-android/app/src/main/assets/model-en
-            Alfred-android/app/src/main/assets/model-spk
-          key: vosk-${{ hashFiles('Alfred-android/scripts/download_vosk_model.sh') }}
-
-      - name: Modelli vocali (download)
-        if: steps.vosk.outputs.cache-hit != 'true'
-        run: bash scripts/download_vosk_model.sh
-
       - name: Compila
         run: gradle --no-daemon assembleDebug
 
-      # un APK senza modelli vocali non deve mai arrivare ai telefoni
-      - name: Controllo modelli nell'APK
+      # i modelli vocali NON vanno nell'APK (si scaricano dal server: voice_models.py): l'APK deve restare leggero
+      - name: Controllo dimensione dell'APK
         run: |
           apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
-          for m in model-it model-en model-spk; do
-            unzip -l "$apk" "assets/$m/uuid" | grep -q "assets/$m/uuid" || { echo "::error::Nell'APK manca $m"; exit 1; }
-          done
-          echo "Modelli vocali presenti ($(du -h "$apk" | cut -f1))"
+          if unzip -l "$apk" | grep -q "assets/model-it/"; then echo "::error::L'APK contiene i modelli vocali"; exit 1; fi
+          echo "APK senza modelli vocali: $(du -h "$apk" | cut -f1)"
 
       - name: APK e manifest
         run: |
