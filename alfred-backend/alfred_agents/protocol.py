@@ -134,3 +134,6 @@ def error(message: str, code: str, domain: str | None = None) -> dict[str, Any]:
         p["domain"] = domain
     return envelope(ERROR, p)
 APP_UPDATE = "app.update"                  # server → app Android: {versionCode, versionName, sha256, size, notes, url}
+GOALS_REQUEST = "goals.request"            # client → server: {}
+GOALS_ACTION = "goals.action"              # client → server: {id, action: pause|resume|cancel|complete}
+GOALS_DATA = "goals.data"                  # server → client: {goals: [...], enabled, message?}

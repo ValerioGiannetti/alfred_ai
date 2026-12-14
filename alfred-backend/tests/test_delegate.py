@@ -175,3 +175,36 @@ async def test_strumento_nome_doppioni_e_limite():
         current_turn.reset(token)
         delegate_mod.configure(None)
     assert calls == ["devops", "comunicazioni"]
+
+
+def test_passo_di_un_obiettivo_arriva_in_chat_e_in_cronologia(env):
+    """Obiettivi (goals.py): il passo gira in background con l'esperto giusto e arriva in chat come messaggio."""
+    from alfred_agents import goals as gm
+    client, brain, holder = env
+    svc = holder["svc"]
+
+    async def setup_and_tick():
+        svc.goals = gm.GoalStore(svc.store.db)
+        await svc.goals.setup()
+        gid = await svc.goals.create("fam1_marco", "Server più robusto", "Backup e monitoraggio", None, [
+            {"title": "Controllare i container", "expert": "devops", "instruction": "Elenca quelli fermi", "due": 0}])
+        notes = []
+
+        async def notify(uid, title, text):
+            notes.append(title)
+        runner = gm.GoalRunner(svc.goals, svc.run_goal_step, notify)
+        await runner.tick()
+        return gid, notes
+
+    with client.websocket_connect("/ws/agent", headers={"Authorization": f"Bearer {TOKEN}"}) as ws:
+        gid, notes = client.portal.call(setup_and_tick)
+        got = []
+        for _ in range(30):
+            f = ws.receive_json()
+            if f["type"] == "chat.reply":
+                got.append(f["payload"])
+                break
+    assert got[0]["agent"] == "DevOps" and "🎯 Server più robusto" in got[0]["text"] and "practiko" in got[0]["text"]
+    name, task, hist = brain.expert_calls[-1]
+    assert name == "devops" and "ORA fai il passo 1" in task and hist == 1
+    assert "Piano completato" in notes[0]

@@ -54,6 +54,11 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     val researches = repo.researches
     val openResearch = repo.openResearch
     fun requestResearches() = repo.requestResearches()
+
+    // obiettivi lunghi (GoalsScreen)
+    val goals = repo.goals
+    fun requestGoals() = repo.requestGoals()
+    fun goalAction(id: Long, action: String) = repo.goalAction(id, action)
     fun showResearch(id: Long) = repo.openResearch(id)
     fun closeResearch() = repo.closeResearch()
     fun researchOp(id: Long, op: String) = repo.researchOp(id, op)

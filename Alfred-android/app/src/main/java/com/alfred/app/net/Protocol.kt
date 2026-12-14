@@ -48,6 +48,9 @@ object MsgType {
     const val LESSON_UPDATE = "lesson.update"
     const val AUTONOMY_DONE = "autonomy.done"
     const val AUTONOMY_RESULT = "autonomy.result"
+    const val GOALS_REQUEST = "goals.request"      // app → server: {}
+    const val GOALS_ACTION = "goals.action"        // app → server: {id, action: pause|resume|cancel|complete}
+    const val GOALS_DATA = "goals.data"            // server → app: {goals, enabled, message?}
     const val BODYSCAN_RUN = "bodyscan.run"
     const val BODYSCAN_LIST = "bodyscan.list"
     const val BODYSCAN_DELETE = "bodyscan.delete"
@@ -1499,6 +1502,43 @@ data class Lesson(
 
 @Serializable
 data class ReviewReport(val text: String = "", val cases: Int = 0, val seeds: Int = 0)
+
+// ---------- Obiettivi lunghi (goals.py) ----------
+@Serializable
+data class GoalStep(
+    val id: Long,
+    val idx: Int,
+    val title: String,
+    val expert: String,
+    val due: Long,                       // secondi
+    val status: String,                  // todo | running | waiting | done | skipped
+    val waitKind: String? = null,        // email | data
+    val waitValue: String? = null,
+    val waitUntil: Long? = null,
+    val result: String? = null,
+)
+
+@Serializable
+data class GoalLogItem(val ts: Long, val kind: String, val text: String)
+
+@Serializable
+data class Goal(
+    val id: Long,
+    val title: String,
+    val outcome: String,
+    val deadline: String? = null,
+    val status: String,                  // active | waiting | paused | done | cancelled
+    val progress: Int = 0,
+    val result: String? = null,
+    val steps: List<GoalStep> = emptyList(),
+    val log: List<GoalLogItem> = emptyList(),
+)
+
+@Serializable
+data class GoalsData(val goals: List<Goal> = emptyList(), val enabled: Boolean = true, val message: String? = null)
+
+@Serializable
+data class GoalAction(val id: Long, val action: String)
 
 @Serializable
 data class AutonomyData(
