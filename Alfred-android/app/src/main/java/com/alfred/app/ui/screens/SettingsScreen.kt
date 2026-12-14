@@ -869,6 +869,14 @@ private fun AlfredVoiceSection(settings: AppSettings, vm: MainViewModel) {
             checked = settings.followUp,
             onChange = { vm.setFollowUp(it) },
         )
+        SwitchRow(
+            title = "Trascrizione precisa",
+            subtitle = if (settings.cloudStt) "Dopo \"Alfred\" il comando viene trascritto sul tuo server (Whisper di Groq): " +
+                "capisce molto meglio l'italiano. Senza rete usa il riconoscimento del telefono."
+                else "Solo il riconoscimento del telefono (Vosk): funziona senza rete ma sbaglia più parole",
+            checked = settings.cloudStt,
+            onChange = { vm.setCloudStt(it) },
+        )
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Divider)
 
         Text("Voce", style = MaterialTheme.typography.bodyLarge)

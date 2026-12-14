@@ -119,6 +119,13 @@ class AlfredTts(
             else -> "Signore, come posso aiutarla?"
         }
 
+        /** Detto se la risposta tarda: così si sa che ha capito e ci sta lavorando. */
+        fun filler(addressAs: String, n: Int): String = when (addressAs) {
+            "nome" -> listOf("Un attimo.", "Ci guardo subito.", "Arrivo.")
+            "signora" -> listOf("Un momento, signora.", "Subito, signora.", "Ci guardo, signora.")
+            else -> listOf("Un momento, signore.", "Subito, signore.", "Ci guardo, signore.")
+        }[Math.floorMod(n, 3)]
+
         /** Congedo quando chiudi la conversazione ("grazie", "basta così"). */
         fun goodbye(addressAs: String): String = when (addressAs) {
             "nome" -> "Va bene, a dopo."

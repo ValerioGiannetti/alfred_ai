@@ -44,6 +44,7 @@ class Turn:
     proposals: list[dict] = field(default_factory=list)   # envelope concierge.booking.proposal pronti
     errors: list[str] = field(default_factory=list)
     delegations: list[str] = field(default_factory=list)   # esperti ingaggiati da Alfred in background
+    voice: bool = False                                   # messaggio vocale: la risposta ha anche la versione parlata
     goal: dict | None = None                              # passo di un obiettivo in corso {goal_id, step_id}
 
 

@@ -1008,7 +1008,7 @@ class AlfredRepository(
                     else it + ChatMessage(env.id, p.text, fromMe = false, ts = env.ts, agent = p.agent,
                         suggestion = p.suggestion, rateable = p.rateable)
                 }
-                if (p.replyTo != null && voiceIds.remove(p.replyTo)) _voiceReplies.emit(p.text)
+                if (p.replyTo != null && voiceIds.remove(p.replyTo)) _voiceReplies.emit(p.speak?.takeIf { it.isNotBlank() } ?: p.text)
                 // briefing arrivato dal socket con l'app in background e senza push FCM: notifica locale
                 if (p.notify && !p.pushed) {
                     val visible = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState

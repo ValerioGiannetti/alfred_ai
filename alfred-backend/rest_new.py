@@ -14,6 +14,8 @@ import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
+import httpx
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -21,7 +23,7 @@ load_dotenv()
 import html  # noqa: E402
 
 import uvicorn  # noqa: E402
-from fastapi import FastAPI, Header, HTTPException, Response, WebSocket, WebSocketDisconnect  # noqa: E402
+from fastapi import FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.responses import HTMLResponse  # noqa: E402
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver  # noqa: E402
 
@@ -441,6 +443,26 @@ def create_app(services=build_services) -> FastAPI:
                 t.cancel()
 
     app = FastAPI(title="Alfred", lifespan=lifespan)
+
+    @app.post("/voice/transcribe")
+    async def voice_transcribe(request: Request, authorization: str | None = Header(default=None)):
+        """Comando vocale (WAV o PCM 16 kHz mono) → testo con Whisper di Groq (alfred_agents/voice.py)."""
+        from alfred_agents import voice
+        auth: Authenticator = app.state.auth
+        if auth.authenticate(authorization) is None:
+            raise HTTPException(status_code=401)
+        if not voice.enabled():
+            raise HTTPException(status_code=503, detail="trascrizione sul server spenta")
+        audio = await request.body()
+        if len(audio) > voice.MAX_AUDIO:
+            raise HTTPException(status_code=413)
+        if len(audio) < voice.MIN_AUDIO:
+            return {"text": ""}
+        try:
+            return {"text": await voice.transcribe(audio)}
+        except httpx.HTTPError as e:
+            log.warning("Trascrizione vocale non riuscita: %s", e)
+            raise HTTPException(status_code=502, detail="trascrizione non disponibile") from None
 
     @app.get("/health")
     async def health():

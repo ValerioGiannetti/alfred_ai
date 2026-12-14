@@ -424,7 +424,7 @@ class AlfredService:
         turn = Turn(user_id=user.id, profile=profile, default_city=self.s.default_city,
                     tz=await self.store.timezone(user.id, self.s.timezone),
                     location=(await self.store.settings(user.id)).get("location"), household=user.family_id,
-                    user_text=text, from_trigger=from_trigger)
+                    user_text=text, from_trigger=from_trigger, voice=voice)
         token = current_turn.set(turn)
         results: list[dict] = []
         try:
@@ -564,9 +564,12 @@ class AlfredService:
                         await self.traces.mark_signal(conn.user.id, r["id"], "overclaim")
                     except Exception:  # noqa: BLE001
                         log.exception("Segnale overclaim non salvato")
-                await self.hub.reply(conn, P.envelope(P.CHAT_REPLY, {
-                    "text": shown, "agent": r["label"], "replyTo": msg_id,
-                    "rateable": _traces_on(self) and bool(r.get("trace"))}, r.get("id")))
+                payload = {"text": shown, "agent": r["label"], "replyTo": msg_id,
+                           "rateable": _traces_on(self) and bool(r.get("trace"))}
+                if getattr(turn, "voice", False):   # messaggio vocale: il telefono legge la versione breve
+                    from .voice import spoken_text
+                    payload["speak"] = spoken_text(shown)
+                await self.hub.reply(conn, P.envelope(P.CHAT_REPLY, payload, r.get("id")))
         if turn.cards:
             await self.hub.reply(conn, P.envelope(P.CONCIERGE_CARDS, {"cards": turn.cards, "city": turn.card_city}))
         for r in turn.recipe_cards:   # dopo il testo: il messaggio del cuoco introduce la card

@@ -71,3 +71,44 @@ Esempio:
 2. «Le ultime notizie» → tre notizie, poi «Vuole che approfondisca una?»
 3. Senza ridire Alfred: «La seconda» → il dettaglio della seconda notizia.
 4. «Grazie» → «Prego, signore.»
+
+## Voce più naturale (1): trascrizione precisa, risposta parlata breve, «un momento»
+
+Prima: Vosk trascriveva il comando sul telefono (sbaglia parecchio in italiano), Alfred leggeva la risposta
+**intera** e, se ci metteva un po', restava muto.
+
+### Trascrizione precisa — `alfred_agents/voice.py`, `Alfred-android/.../voice/CloudStt.kt`
+- Dopo «Alfred», nel comando il telefono usa un suo microfono (`TeeMicStream`) da cui legge Vosk tramite
+  `SpeechStreamService`. **Vosk continua** a decidere quando hai finito di parlare e a controllare che sia la tua
+  voce. Intanto l'audio (PCM 16 kHz mono) resta in memoria.
+- A fine comando l'audio va a `POST /voice/transcribe` (solo con il token della famiglia). Il server lo manda a
+  **Whisper di Groq** (`whisper-large-v3-turbo`, italiano, con le parole della casa come suggerimento) e
+  restituisce il testo.
+- Se il server non risponde entro 4,5 secondi, o la rete manca, si usa il testo di Vosk: il comando non si perde.
+- Le frasi che Whisper a volte inventa sul silenzio («Sottotitoli…», «Grazie per la visione») si scartano.
+- L'audio non viene salvato da nessuna parte: va a Groq e torna solo il testo.
+- Si spegne dall'app: Impostazioni → Voce di Alfred → **Trascrizione precisa**. Sul server: `VOICE_STT=off`.
+  `GROQ_STT_MODEL` cambia il modello.
+
+### Risposta parlata breve — `voice.spoken_text`
+- Per i messaggi vocali il server aggiunge alla risposta il campo `speak`: la versione da leggere ad alta voce.
+  Toglie titoli, elenchi, simboli, link e codice e tiene le prime frasi fino a 300 caratteri, poi aggiunge «Le ho
+  messo il resto in chat.».
+- In chat resta il testo intero. Non c'è nessuna chiamata al modello in più, quindi nessuna attesa.
+
+### «Un momento, signore»
+Se dopo un comando vocale la risposta non arriva entro 1,8 secondi, Alfred dice una frase breve («Un momento,
+signore», «Subito, signore», «Ci guardo, signore»; con il tu: «Un attimo»). Così sai che ha capito. Poi legge la
+risposta.
+
+### Test
+`alfred-backend/tests/test_voice_server.py`:
+- versione parlata pulita e breve;
+- frasi inventate da Whisper scartate;
+- WAV corretto;
+- richiesta a Groq (modello, lingua, chiave);
+- endpoint solo con il token, con i limiti di dimensione e l'interruttore;
+- la risposta a un messaggio vocale ha `speak`, quella a un messaggio scritto no.
+
+La parte Android si prova sul telefono. Nel Logcat, con il tag `AlfredVoice`, compare la riga
+«Comando: Vosk «…» · server «…»», utile per confrontare le due trascrizioni.
