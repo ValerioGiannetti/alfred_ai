@@ -197,15 +197,23 @@ fun ChatScreen(vm: MainViewModel, padding: PaddingValues, onPushToTalk: () -> Un
         val cad by vm.cadBuild.collectAsStateWithLifecycle()
         val projectsData by vm.projects.collectAsStateWithLifecycle()
         var openCad by remember { mutableStateOf<Pair<com.alfred.app.net.Project, com.alfred.app.net.ProjectModel>?>(null) }
+        // "Guarda l'ologramma" toccato prima che arrivasse l'elenco aggiornato dei progetti: si apre appena c'è
+        var waitOpen by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+        fun findCad(projectId: Long, cadId: Long) = projectsData?.projects?.firstOrNull { it.id == projectId }
+            ?.let { p -> p.models.firstOrNull { it.id == cadId }?.let { p to it } }
+        LaunchedEffect(projectsData, waitOpen) {
+            val (pid, cid) = waitOpen ?: return@LaunchedEffect
+            findCad(pid, cid)?.let { openCad = it; waitOpen = null; vm.dismissCadBuild() }
+        }
         AnimatedVisibility(visible = cad != null, enter = fadeIn(), exit = fadeOut()) {
             cad?.let { c ->
-                val found = c.cadId?.let { id ->
-                    projectsData?.projects?.firstOrNull { it.id == c.projectId }?.let { p ->
-                        p.models.firstOrNull { it.id == id }?.let { p to it }
-                    }
-                }
+                val cid = c.cadId
                 com.alfred.app.ui.components.CadBuildCard(c,
-                    onOpen = found?.let { f -> { openCad = f; vm.dismissCadBuild() } },
+                    onOpen = if (cid == null) null else { {
+                        val found = findCad(c.projectId, cid)
+                        if (found != null) { openCad = found; vm.dismissCadBuild() }
+                        else { waitOpen = c.projectId to cid; vm.requestProjects() }   // elenco non ancora arrivato
+                    } },
                     onDismiss = { vm.dismissCadBuild() },
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
             }

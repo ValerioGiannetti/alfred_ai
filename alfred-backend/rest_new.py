@@ -554,4 +554,4 @@ app = create_app()
 if __name__ == "__main__":
     # niente reload in produzione: riavvierebbe il server (e i turni in corso) a ogni modifica di file
     uvicorn.run("rest_new:app", host="0.0.0.0", port=int(os.getenv("PORT", "8088")),
-                ws_max_size=4 * 1024 * 1024, log_level="info")
+                ws_max_size=8 * 1024 * 1024, log_level="info")

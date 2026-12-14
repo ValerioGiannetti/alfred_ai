@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Worker GPU di Alfred per il corpo 3D. Build dalla radice del backend:
 #   docker build -f gpu_worker/Dockerfile -t alfred-gpu-worker .
 FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
@@ -6,7 +7,7 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DEBIAN_FRONTEND=noninteractive \
     BODY_SEG_MODEL=/opt/models/u2net_human_seg.onnx
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip libgl1 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
-ADD https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx /opt/models/u2net_human_seg.onnx
+ADD --chmod=644 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx /opt/models/u2net_human_seg.onnx
 COPY gpu_worker/requirements.txt /tmp/req.txt
 RUN pip3 install -r /tmp/req.txt
 
