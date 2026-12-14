@@ -283,4 +283,41 @@ def signals(data: dict[str, Any]) -> list[Signal]:
                               f"Pagamento \"{m.get('title')}\" in scadenza il {due[:10]}",
                               {"title": m.get("title"), "due": due[:10], "days": left}))
             break
+    # 11. ora di uscire: impegno fuori casa tra 45 e 90 minuti
+    for e in data.get("events") or [] if isinstance(data.get("events"), list) else []:
+        if not isinstance(e, dict) or e.get("all_day") or not e.get("location"):
+            continue
+        t = _minutes(str(e.get("start", ""))[-5:])
+        if t is not None and 45 <= t - now_min <= 90:
+            out.append(Signal("leave", f"{today_}:leave-{e.get('title')}", ("agenda", "viaggi"),
+                              f"Alle {str(e.get('start'))[-5:]} \"{e.get('title')}\" a {e['location']}, "
+                              f"tra {t - now_min} minuti",
+                              {"event": e.get("title"), "time": str(e.get("start"))[-5:], "where": e["location"],
+                               "mins": t - now_min}))
+            break
+    # 12. treno di oggi in ritardo (≥ 15 minuti) o soppresso (ViaggiaTreno, viaggi con il numero del treno)
+    for t in data.get("trips") or []:
+        for st_ in t.get("train_status") or []:
+            m = re.search(r"ritardo (\d+) min", st_)
+            if "SOPPRESSO" in st_ or (m and int(m.group(1)) >= 15):
+                out.append(Signal("train", f"{today_}:train-{st_[:30]}", ("viaggi",), st_,
+                                  {"status": st_, "trip": t.get("destination")}))
+                break
+    # 13. compleanno oggi o domani (in agenda)
+    for when, evs in (("oggi", data.get("events")), ("domani", data.get("events_tomorrow"))):
+        bd = next((e for e in evs or [] if isinstance(evs, list) and isinstance(e, dict)
+                   and re.search(r"compleann|birthday", str(e.get("title", "")), re.I)), None)
+        if bd:
+            out.append(Signal("birthday", f"{today_}:birthday-{bd.get('title')}", ("agenda",),
+                              f"{when.capitalize()} in agenda: \"{bd.get('title')}\"",
+                              {"title": bd.get("title"), "when": when}))
+            break
+    # 14. meteo estremo domani (temporali, neve, grandine, caldo o gelo forte)
+    wt = data.get("weather_tomorrow") or {}
+    desc = str(wt.get("desc") or "")
+    if (re.search(r"temporal|neve|nevicat|grandin|tempesta", desc, re.I) or (wt.get("tmax") or 0) >= 35
+            or (wt.get("tmin") is not None and wt["tmin"] <= -3)):
+        out.append(Signal("weather-alert", f"{today_}:weather-alert", ("meteo",),
+                          f"Domani {desc or 'tempo estremo'}, minime {wt.get('tmin')}°, massime {wt.get('tmax')}°",
+                          {"desc": desc or "tempo estremo", "tmin": wt.get("tmin"), "tmax": wt.get("tmax")}))
     return out

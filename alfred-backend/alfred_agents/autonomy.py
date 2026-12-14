@@ -36,6 +36,10 @@ KINDS: dict[str, dict[str, Any]] = {
     "email.send": {"label": "inviare email", "scope": "recipients", "undo": False},
     "email.unsubscribe": {"label": "disiscriverti dalle newsletter", "scope": None, "undo": False},
     "server.restart": {"label": "riavviare container del server", "scope": "containers", "undo": False},
+    # iniziativa (proactive.py): le proposte che toccano solo i TUOI programmi (spostare l'allenamento per un
+    # imprevisto, una versione corta per una giornata piena). Le azioni verso l'esterno restano card.
+    "proactive.act": {"label": "fare da solo le proposte che toccano solo i tuoi programmi (es. spostare "
+                               "l'allenamento quando c'è un imprevisto)", "scope": None, "undo": False},
 }
 # mai autorizzabili: cancellano, pagano, danno permessi
 NEVER = ("calendar.delete", "project.delete", "study.delete", "plan.delete", "booking", "autonomy.grant",
