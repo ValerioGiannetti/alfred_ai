@@ -569,6 +569,7 @@ class GroqBrain:
     # router locale (router_model.py) e registro delle decisioni: collegati all'avvio, entrambi facoltativi
     local_router = None
     route_log = None
+    semantic = None        # SemanticRouter: smistamento per significato quando nessuno è scelto
 
     async def _log_route(self, text: str, experts: list[str], source: str, local, after_question: bool) -> None:
         if self.route_log is None:
@@ -585,7 +586,21 @@ class GroqBrain:
         route = await self._route_inner(history, ctx, last)
         text = str(last.content) if isinstance(last, HumanMessage) else ""
         experts = set(self.registry.experts)
-        return training_guard(text, project_guard(text, route, experts), experts)
+        from .routing_cues import ALFRED_OWN, domain_guard
+        route = domain_guard(text, training_guard(text, project_guard(text, route, experts), experts), experts)
+        if route.assignments or not text or self.semantic is None or ALFRED_OWN.search(text):
+            return route
+        # ultima rete: nessun esperto e nessuna parola chiave → somiglianza di significato con le frasi di esempio.
+        # Non per le risposte a una domanda di Alfred ("sì", "il secondo"): lì conta la cronologia.
+        prev = next((m for m in reversed(list(history)[:-1]) if isinstance(m, AIMessage) and m.content), None)
+        if prev is not None and str(prev.content).rstrip().endswith("?"):
+            return route
+        m = await self.semantic.match(text)
+        if m is None:
+            return route
+        log.info("Smistamento corretto (significato): %s, somiglianza %.2f contro %.2f, vicino «%s»",
+                 m.experts, m.score, m.none_score, m.neighbour[:60])
+        return Route(assignments=[Assignment(expert=e, task=text) for e in m.experts])
 
     async def _route_inner(self, history, ctx, last) -> Route:
         text = str(last.content) if isinstance(last, HumanMessage) else ""

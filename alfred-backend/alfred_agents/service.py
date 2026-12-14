@@ -167,6 +167,14 @@ _DONE_CLAIM = re.compile(r"\b(?:(?:è|sono|ho|l'ho|li ho|la ho)\s+(?:stat[oaie]\
                          re.I)
 
 
+# "tra poco arriva la risposta", "sta controllando", "le farò sapere": promesse di una risposta futura
+_PROMISE = re.compile(r"\b(?:(?:tra poco|a breve|presto) (?:arriv\w*|le arriv\w*|ti arriv\w*|avr\w*|ricev\w*|"
+                      r"la risposta|le (?:dico|scrivo)|ti (?:dico|scrivo))|appena (?:ha|avrà) finito|"
+                      r"le farò sapere|ti farò sapere|ti faccio sapere|le faccio sapere|ti arriverà|le arriverà|"
+                      r"arriverà la risposta|sta (?:già )?(?:controllando|verificando|lavorando|guardando)|"
+                      r"(?:ho|abbiamo) (?:ingaggiato|coinvolto|incaricato))\b", re.I)
+
+
 def honest_reply(text: str, turn) -> str:
     """Il modello a volte dice "fatto" quando l'azione aspetta ancora la conferma (o è stata rifiutata).
     Se succede, la risposta lo dice chiaramente: l'utente non deve credere fatta una cosa che non lo è."""
@@ -393,6 +401,7 @@ class AlfredService:
                 # prima le tracce, poi le risposte: un 👍 dato subito deve trovare la traccia già salvata
                 await self._save_traces(conn.user.id, text, results)
                 await self._deliver(conn, results, turn, msg_id)
+                await self.keep_promise(user.id, text, results, turn)
             except Exception:
                 log.exception("Turno fallito per %s", user.id)
                 await self.hub.reply(conn, P.envelope(P.CHAT_REPLY, {
@@ -1528,6 +1537,113 @@ class AlfredService:
         bits = [f"{len(turn.proposals)} da confermare"] if turn.proposals else []
         bits += [f"{len(turn.auto_actions)} fatte da sole"] if turn.auto_actions else []
         return "eseguita" + (f" ({', '.join(bits)})" if bits else "")
+
+    # ------------------------------------------------------------------ ingaggio di un esperto (delegate.py)
+    async def delegate(self, uid: str, expert: str, task: str, user_text: str) -> None:
+        """Avvia un esperto in background per conto di Alfred; la risposta arriva in chat (e come push)."""
+        self._spawn(self._run_delegated(uid, expert, task, user_text))
+        self._spawn(self._learn_route(user_text, expert))
+
+    async def _run_delegated(self, uid: str, expert: str, task: str, user_text: str) -> None:
+        from langchain_core.messages import AIMessage
+
+        from .auth import User
+        from .graph import run_assignment
+        fam, _, member = uid.partition("_")
+        conn = _BackgroundConn(User(family_id=fam, member_id=member))
+        label = self.registry.label(expert)
+        config = {"configurable": {"thread_id": uid}}
+        # stesso lucchetto dei messaggi: parte quando il turno che l'ha ingaggiato è finito, così la cronologia
+        # contiene già la domanda e il «ho ingaggiato…» di Alfred
+        async with self.user_locks[uid]:
+            for c in list(self.hub.conns.get(uid, ())):
+                await c.send(P.envelope(P.CHAT_TYPING, {"typing": True, "agent": label}))
+            try:
+                snap = await self.graph.aget_state(config)
+                history = list((snap.values or {}).get("messages") or []) if snap else []
+                # l'esperto riparte dall'ultima domanda dell'utente (non dal «ho ingaggiato…» di Alfred)
+                cut = max((i for i, m in enumerate(history) if isinstance(m, HumanMessage)), default=-1)
+                history = history[:cut + 1] if cut >= 0 else [HumanMessage(content=user_text or task)]
+                profile = await self.store.profile(uid)
+                ctx, domain_ctx = await self._context(uid, profile, user_text or task, False)
+                turn = Turn(user_id=uid, profile=profile, default_city=self.s.default_city,
+                            tz=await self.store.timezone(uid, self.s.timezone),
+                            location=(await self.store.settings(uid)).get("location"), household=fam,
+                            user_text=user_text or task)
+                token = current_turn.set(turn)
+                try:
+                    res = await run_assignment(self.brain, self.registry, {"expert": expert, "task": task}, history,
+                                               ctx, domain_ctx, getattr(self.s, "delegate_timeout", 300))
+                finally:
+                    current_turn.reset(token)
+                if not res.get("message"):
+                    res["message"] = f"{label} non ha trovato niente da dire su questa richiesta."
+                ts = int(time.time() * 1000)
+                await self.graph.aupdate_state(config, {"messages": [AIMessage(
+                    content=res["message"], name=expert, id=res["id"], additional_kwargs={"ts": ts})]},
+                    as_node="finish")
+                await self._save_traces(uid, user_text or task, [res])
+                await self._deliver(conn, [res], turn, None)
+                ok = not res.get("error")
+            except Exception:
+                log.exception("Ingaggio di %s fallito per %s", expert, uid)
+                await self.hub.reply(conn, P.envelope(P.CHAT_REPLY, {
+                    "text": f"{label} non è riuscito a completare la richiesta che gli avevo affidato. "
+                            "Riprovi tra poco, oppure gliela chieda direttamente.", "agent": label}))
+                res, ok = {"message": f"{label}: richiesta non completata"}, False
+            finally:
+                for c in list(self.hub.conns.get(uid, ())):
+                    await c.send(P.envelope(P.CHAT_TYPING, {"typing": False}))
+        log.info("Ingaggio di %s per %s %s", expert, uid, "completato" if ok else "con errore")
+        if not self.hub.conns.get(uid):     # nessuna app aperta: la notifica
+            try:
+                await self.push(uid, f"{label} ha risposto", (res.get("message") or "")[:180], tag="delegate")
+            except Exception:  # noqa: BLE001
+                log.exception("Push dell'ingaggio non inviata")
+
+    async def _learn_route(self, text: str, expert: str) -> None:
+        """Il router aveva saltato questo esperto: la frase diventa un esempio (subito per il confronto di
+        significato, al prossimo addestramento per il router locale) e un caso per la revisione notturna."""
+        if not text:
+            return
+        try:
+            from pathlib import Path
+
+            from .review import append_seeds
+            append_seeds(Path(self.s.db_path).parent / "router_seed_learned.jsonl",
+                         [{"text": text[:300], "experts": [expert]}])
+            rl = getattr(self.brain, "route_log", None)
+            if rl is not None:
+                await rl.add(text, [expert], "correction", None, False)
+        except Exception:  # noqa: BLE001 - imparare non deve mai bloccare
+            log.exception("Esempio del router non salvato")
+
+    async def keep_promise(self, uid: str, user_text: str, results: list[dict], turn: Turn) -> str | None:
+        """Rete di sicurezza: Alfred ha promesso una risposta ("tra poco arriva", "sta controllando") senza
+        ingaggiare nessuno. Se si capisce quale esperto (nominato nella risposta o dalle parole della domanda),
+        lo si ingaggia davvero. Ritorna il nome dell'esperto ingaggiato."""
+        if turn.delegations or any(r.get("name") != self.registry.orchestrator_name for r in results):
+            return None
+        reply = "\n".join(r.get("message") or "" for r in results)
+        if not _PROMISE.search(reply) or re.search(r"\bricerc", reply, re.I):
+            return None
+        experts = self.registry.experts
+        # prima le parole della domanda, poi il significato, infine l'esperto nominato nella risposta ("DevOps")
+        from .routing_cues import matches
+        named = matches(user_text, set(experts))
+        if not named and getattr(self.brain, "semantic", None) is not None:
+            m = await self.brain.semantic.match(user_text)
+            named = m.experts if m else []
+        if not named:
+            named = [n for n, sk in experts.items() if re.search(r"\b" + re.escape(sk.label) + r"\b", reply)]
+        if not named:
+            log.warning("Alfred ha promesso una risposta senza ingaggiare nessuno e non so chi: «%s»", reply[:120])
+            return None
+        name = named[0]
+        log.warning("Alfred ha promesso una risposta senza ingaggiare: ingaggio %s automaticamente", name)
+        turn.delegations.append(name)
+        await self.delegate(uid, name, user_text, user_text)
+        return name
 
     async def review_deliver(self, uid: str, text: str) -> None:
         await self.notify_user(uid, "🌙 Revisione notturna", text.split("\n", 1)[1] if "\n" in text else text,

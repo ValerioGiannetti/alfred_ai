@@ -44,6 +44,36 @@ class State(TypedDict, total=False):
     results: Annotated[list[dict], collect]
 
 
+async def run_assignment(brain: Brain, registry, a: dict, messages: list[BaseMessage], ctx: str,
+                         domain_ctx: dict[str, str], expert_timeout: float) -> dict:
+    """Un esperto al lavoro su un incarico: nel grafo (in parallelo) e negli ingaggi di Alfred (in background).
+    Non solleva mai: un errore o il tempo scaduto diventano un messaggio per l'utente."""
+    name = a["expert"]
+    skill = registry.skills[name]
+    if skill.domain and domain_ctx.get(skill.domain):
+        ctx += "\n\n" + domain_ctx[skill.domain]
+    from .review import lessons_for
+    ctx += lessons_for(name)     # lezioni della revisione notturna approvate dall'utente
+    try:
+        res = await asyncio.wait_for(brain.run_expert(name, a.get("task", ""), messages, ctx),
+                                     timeout=expert_timeout)
+    except TimeoutError:
+        log.warning("Esperto %s fermato dopo %.0f s", name, expert_timeout)
+        res = ExpertResult(name=name, label=skill.label, domain=skill.domain,
+                           message=f"La parte di {skill.label.lower()} ci stava mettendo troppo (oltre "
+                                   f"{expert_timeout / 60:.0f} minuti) e l'ho fermata. Quello che era già "
+                                   "salvato nel progetto resta. Riprova chiedendo una cosa alla volta.",
+                           error="Timeout")
+    except Exception as e:
+        log.exception("Esperto %s fallito", name)
+        res = ExpertResult(name=name, label=skill.label, domain=skill.domain,
+                           message=f"Non riesco a completare la parte di {skill.label.lower()} in questo momento.",
+                           error=type(e).__name__)
+    res.message = clean_reply(res.message or "")
+    # id del messaggio: lo stesso in cronologia (finish) e nel messaggio all'app (service._deliver)
+    return {**res.to_dict(), "id": str(uuid.uuid4())}
+
+
 def build_graph(brain: Brain, registry, history_kept: int = 60, checkpointer=None, expert_timeout: float = 300):
     async def route(state: State) -> dict:
         try:
@@ -63,32 +93,9 @@ def build_graph(brain: Brain, registry, history_kept: int = 60, checkpointer=Non
                 for a in state["assignments"]]
 
     async def expert(payload: dict) -> dict:
-        a = payload["assignment"]
-        name = a["expert"]
-        skill = registry.skills[name]
-        ctx = payload.get("ctx", "")
-        if skill.domain and (payload.get("domain_ctx") or {}).get(skill.domain):
-            ctx += "\n\n" + payload["domain_ctx"][skill.domain]
-        from .review import lessons_for
-        ctx += lessons_for(name)     # lezioni della revisione notturna approvate dall'utente
-        try:
-            res = await asyncio.wait_for(brain.run_expert(name, a.get("task", ""), payload["messages"], ctx),
-                                         timeout=expert_timeout)
-        except TimeoutError:
-            log.warning("Esperto %s fermato dopo %.0f s", name, expert_timeout)
-            res = ExpertResult(name=name, label=skill.label, domain=skill.domain,
-                               message=f"La parte di {skill.label.lower()} ci stava mettendo troppo (oltre "
-                                       f"{expert_timeout / 60:.0f} minuti) e l'ho fermata. Quello che era già "
-                                       "salvato nel progetto resta. Riprova chiedendo una cosa alla volta.",
-                               error="Timeout")
-        except Exception as e:
-            log.exception("Esperto %s fallito", name)
-            res = ExpertResult(name=name, label=skill.label, domain=skill.domain,
-                               message=f"Non riesco a completare la parte di {skill.label.lower()} in questo momento.",
-                               error=type(e).__name__)
-        res.message = clean_reply(res.message or "")
-        # id del messaggio: lo stesso in cronologia (finish) e nel messaggio all'app (service._deliver)
-        return {"results": [{**res.to_dict(), "id": str(uuid.uuid4())}]}
+        res = await run_assignment(brain, registry, payload["assignment"], payload["messages"],
+                                   payload.get("ctx", ""), payload.get("domain_ctx") or {}, expert_timeout)
+        return {"results": [res]}
 
     async def alfred(state: State) -> dict:
         label = registry.orchestrator.label

@@ -524,3 +524,38 @@ async def test_traccia_overclaim(db):
     assert await tr.mark_signal(UID, "r1", "overclaim")
     assert (await tr.rows(0))[0]["signal"] == "overclaim"
     assert not await tr.mark_signal("altro", "r1", "overclaim")
+
+
+async def test_ingaggi_di_alfred_diventano_lezione_per_il_router(db, tmp_path):
+    from alfred_agents.router_model import RouterLog
+    rl = RouterLog(db)
+    await rl.setup()
+    await rl.add("quali container si sono fermati?", ["devops"], "correction", None, False)
+    await rl.add("il sito non si apre", ["devops"], "correction", None, False)
+    await rl.add("quanto ho speso?", ["finanze"], "llm", None, False)        # decisione normale: ignorata
+    r = rv.Review(db, tmp_path, experts={"devops": "DevOps"})
+    await r.setup()
+    r.admins = [UID]
+    delivered, proposed = [], []
+
+    async def deliver(uid, text):
+        delivered.append(text)
+
+    async def propose(uid, lesson):
+        proposed.append(lesson)
+    r.deliver, r.propose = deliver, propose
+    rep = await r.run()
+    assert rep["corrections"] == 2
+    le = [x for x in rep["lessons"] if x["target"] == "router"]
+    assert len(le) == 1 and "DevOps" in le[0]["text"] and "container" in le[0]["text"]
+    assert proposed and "2 richieste" in delivered[0]
+    assert rv.lessons_for("router") == ""                                   # entra solo se approvata
+    rv._APPROVED.clear()
+
+
+def test_esempi_imparati_senza_doppioni(tmp_path):
+    p = tmp_path / "learned.jsonl"
+    assert rv.append_seeds(p, [{"text": "Il sito è giù", "experts": ["devops"]},
+                               {"text": "il sito è giù", "experts": ["devops"]},
+                               {"text": "sì", "experts": ["agenda"]}]) == 1
+    assert rv.append_seeds(p, [{"text": "IL SITO È GIÙ", "experts": ["devops"]}]) == 0

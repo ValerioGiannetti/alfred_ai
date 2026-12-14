@@ -363,3 +363,4 @@ def test_cad_e_ologrammi_vanno_all_officina():
     assert route("fammi vedere l'ologramma del bracciale", []) == ["officina"]
     assert route("che freccia ha una trave IPE 200 lunga 4 m?", ["meccanica"]) == ["meccanica"]
     assert route("fammi la scansione 3d del mio corpo", ["personal_trainer"]) == ["personal_trainer"]
+
