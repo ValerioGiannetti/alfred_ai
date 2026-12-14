@@ -112,16 +112,46 @@ Da lì in poi: merge → qualche minuto → l'app si aggiorna da sola.
 `alfred-backend/tests/test_app_updates.py`: manifest valido, APK incompleto o manifest rotto non annunciati;
 annuncio una volta sola anche dopo un riavvio; APK e manifest solo con il token (401 senza, 404 se non c'è niente).
 
-## Modelli vocali nell'APK e ascolto dopo un aggiornamento
-- **Modelli vocali.** I tre modelli Vosk (italiano per i comandi, inglese per «Alfred», riconoscimento della voce;
-  circa 100 MB) non stanno nel repository. Il workflow Android li scarica con `scripts/download_vosk_model.sh` e
-  li tiene in **cache su GitHub**: si riscaricano solo se cambia lo script. Dopo la compilazione il passo
-  «Controllo modelli nell'APK» verifica che ci siano tutti e tre: se ne manca uno la build diventa rossa e non si
-  pubblica niente. All'inizio gli APK di GitHub uscivano senza modelli e l'app mostrava «Modelli vocali mancanti».
-- **Identificativo fisso.** Lo script scrive in ogni modello un identificativo fisso (il nome del modello) invece
-  di uno casuale, così a un aggiornamento l'app non ricopia i 100 MB dei modelli.
-- **Ascolto dopo un aggiornamento.** Android chiude l'app per aggiornarla e, da Android 14, non lascia ripartire
-  il microfono in background. Appena installata la versione nuova, `BootReceiver` (`MY_PACKAGE_REPLACED`) mostra
-  «Alfred aggiornato alla 1.0.N — tocca per riaprirlo e riattivare l'ascolto»: il tocco apre l'app e l'ascolto
-  riparte da solo. Se «Sempre in ascolto» è acceso ma la voce è spenta o in errore, l'app mostra l'avviso
-  «L'ascolto di «Alfred» è spento» con **Riattiva**.
+## Modelli vocali dal server, aggiornamenti in Wi-Fi e ascolto dopo un aggiornamento
+
+### Modelli vocali fuori dall'APK — `alfred_agents/voice_models.py`, `voice/VoskModelHolder.kt`
+- **Il problema.** All'inizio gli APK di GitHub uscivano senza i modelli Vosk («Modelli vocali mancanti»). Messi
+  dentro l'APK, però, lo portavano a 313 MB, da riscaricare a ogni aggiornamento.
+- **Sul server.** All'avvio, se mancano, il server scarica una volta i tre modelli da alphacephei.com in
+  `DATA_DIR/voice_models/` (circa 100 MB in tutto):
+  - `model-it`: comandi in italiano;
+  - `model-en`: la parola «Alfred»;
+  - `model-spk`: riconoscimento della tua voce.
+
+  Ne calcola l'impronta SHA-256 e scarta gli zip che non contengono il modello.
+- **Gli endpoint**, solo con il token della famiglia: `GET /voice/models` dà l'elenco con versione, dimensione e
+  impronta; `GET /voice/models/<nome>.zip` scarica un modello.
+- **Sul telefono.** Al primo avvio della voce, o quando cambia la versione di un modello, l'app li scarica
+  mostrando «Scarico i modelli vocali: N%». Controlla l'impronta, li estrae in `files/vosk/` e da lì in poi li usa
+  dal telefono, anche senza rete.
+- **Compilazione in locale.** Se l'APK li ha negli assets (con `scripts/download_vosk_model.sh`), si usano quelli.
+- **Il controllo della build.** Il workflow Android ora fa il contrario di prima: la build diventa rossa se l'APK
+  **contiene** i modelli, così resta leggero.
+
+Il primo download dei modelli (circa 100 MB) parte con qualsiasi rete quando accendi l'ascolto: senza modelli la
+voce non funziona.
+
+### Aggiornamenti automatici solo in Wi-Fi — `data/AppUpdater.kt`
+- **Con i dati mobili** una versione nuova non si scarica da sola: lo stato diventa «la scarico appena sei in
+  Wi-Fi».
+- **Appena arriva una rete non a consumo** riparte da sola (`NetworkCallback`).
+- **A mano.** «Installa ora» o «Cerca aggiornamenti» scaricano anche con i dati.
+
+### Ascolto dopo un aggiornamento
+- **Perché si spegne.** Android chiude l'app per aggiornarla e, da Android 14, non lascia ripartire il microfono
+  in background.
+- **La notifica.** Appena installata la versione nuova, `BootReceiver` (`MY_PACKAGE_REPLACED`) mostra «Alfred
+  aggiornato alla 1.0.N — tocca per riaprirlo e riattivare l'ascolto». Il tocco apre l'app e l'ascolto riparte.
+- **L'avviso.** Se «Sempre in ascolto» è acceso ma la voce è spenta o in errore, l'app mostra «L'ascolto di
+  «Alfred» è spento» con **Riattiva**.
+- **Identificativo fisso.** Lo script dei modelli ora scrive un identificativo fisso, così nelle compilazioni
+  locali un aggiornamento non ricopia i modelli.
+
+### Test
+`alfred-backend/tests/test_voice_models.py`: download una volta sola; zip sbagliato scartato; elenco e download
+solo con il token, nomi non validi rifiutati.

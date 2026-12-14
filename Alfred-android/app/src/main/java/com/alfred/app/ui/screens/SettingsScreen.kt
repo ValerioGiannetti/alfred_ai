@@ -1433,6 +1433,8 @@ private fun UpdateSection(settings: AppSettings, vm: MainViewModel) {
                 "Per aggiornarsi, Alfred deve poter installare app: concedi il permesso e poi tocca Installa ora."
             is com.alfred.app.data.AppUpdater.State.Available -> "C'è la versione ${s.rel.versionName}." +
                 (s.rel.notes.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "")
+            is com.alfred.app.data.AppUpdater.State.WaitingWifi -> "C'è la versione ${s.rel.versionName} " +
+                "(${s.rel.size / 1_000_000} MB): la scarico appena sei in Wi-Fi, oppure tocca Installa ora."
             is com.alfred.app.data.AppUpdater.State.Failed -> "Aggiornamento non riuscito: ${s.message}"
         }
         line?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
@@ -1449,7 +1451,8 @@ private fun UpdateSection(settings: AppSettings, vm: MainViewModel) {
                 is com.alfred.app.data.AppUpdater.State.NeedsPermission -> Button(
                     onClick = { context.startActivity(com.alfred.app.data.AppUpdater.permissionIntent(context)) },
                     colors = ButtonDefaults.buttonColors(containerColor = Orange)) { Text("Concedi permesso") }
-                is com.alfred.app.data.AppUpdater.State.Ready, is com.alfred.app.data.AppUpdater.State.Available ->
+                is com.alfred.app.data.AppUpdater.State.Ready, is com.alfred.app.data.AppUpdater.State.Available,
+                is com.alfred.app.data.AppUpdater.State.WaitingWifi ->
                     Button(onClick = { vm.installUpdate() },
                         colors = ButtonDefaults.buttonColors(containerColor = Orange)) { Text("Installa ora") }
                 else -> {}

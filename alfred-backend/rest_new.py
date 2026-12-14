@@ -326,6 +326,10 @@ async def build_services():
         if os.getenv("BACKUP", "on").lower() not in ("off", "0", "false"):
             svc.backup.start()
             stack.push_async_callback(svc.backup.stop)
+        # modelli vocali Vosk per l'app: scaricati una volta sul server, l'app li prende da qui (voice_models.py)
+        from alfred_agents.voice_models import VoiceModels
+        svc.voice_models = VoiceModels(Path(os.getenv("VOICE_MODELS_DIR") or Path(settings.db_path).parent / "voice_models"))
+        svc._spawn(svc.voice_models.ensure())
         # voce di Alfred generata sul server (Google Chirp 3 HD / Neural2), frase per frase (tts.py)
         from alfred_agents.tts import GoogleTTS
         svc.tts = GoogleTTS.from_env(Path(settings.db_path).parent)
@@ -471,6 +475,25 @@ def create_app(services=build_services) -> FastAPI:
         except httpx.HTTPError as e:
             log.warning("Trascrizione vocale non riuscita: %s", e)
             raise HTTPException(status_code=502, detail="trascrizione non disponibile") from None
+
+    @app.get("/voice/models")
+    async def voice_models_list(authorization: str | None = Header(default=None)):
+        """Modelli vocali Vosk pronti per l'app (nome, versione, dimensione, impronta)."""
+        if app.state.auth.authenticate(authorization) is None:
+            raise HTTPException(status_code=401)
+        vm = getattr(app.state.alfred, "voice_models", None)
+        return {"models": vm.manifest() if vm else []}
+
+    @app.get("/voice/models/{name}.zip")
+    async def voice_models_file(name: str, authorization: str | None = Header(default=None)):
+        from fastapi.responses import FileResponse
+        from alfred_agents.voice_models import MODELS
+        if app.state.auth.authenticate(authorization) is None:
+            raise HTTPException(status_code=401)
+        vm = getattr(app.state.alfred, "voice_models", None)
+        if vm is None or name not in MODELS or not any(m["name"] == name for m in vm.manifest()):
+            raise HTTPException(status_code=404)
+        return FileResponse(vm.path(name), media_type="application/zip", filename=f"{name}.zip")
 
     @app.get("/voice/tts/info")
     async def voice_tts_info(authorization: str | None = Header(default=None)):

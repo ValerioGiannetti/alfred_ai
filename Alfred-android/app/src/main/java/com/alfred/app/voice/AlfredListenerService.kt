@@ -186,13 +186,16 @@ class AlfredListenerService : Service(), RecognitionListener {
         scope.launch {
             try {
                 settings = container.settings.settings.first()
-                models = VoskModelHolder.get(this@AlfredListenerService)
+                models = VoskModelHolder.get(applicationContext) { msg ->
+                    mainHandler.post { publish(ListenState.LOADING, msg) }   // primo avvio: download dal server
+                }
                 val action = pendingAction
                 pendingAction = null
                 dispatch(action)
             } catch (e: Exception) {
                 Log.e(TAG, "Modelli Vosk non disponibili", e)
-                publish(ListenState.ERROR, "Modelli vocali mancanti: vedi README")
+                publish(ListenState.ERROR, e.message?.takeIf { it.startsWith("Modelli") }
+                    ?: "Modelli vocali mancanti: controlla la connessione al server e riprova")
                 ListenerStateBus.setEnroll(null)
             }
         }
