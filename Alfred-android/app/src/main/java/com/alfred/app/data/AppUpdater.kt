@@ -39,7 +39,8 @@ import java.util.concurrent.TimeUnit
  * 2. se l'app è in primo piano aspetta che vada in background (non la chiude mentre la usi), poi installa;
  * 3. installa con [PackageInstaller]: da Android 12 senza tocchi (USER_ACTION_NOT_REQUIRED), dopo il primo
  *    aggiornamento fatto dall'app stessa; altrimenti Android chiede "Installa" ([UpdateReceiver]);
- * 4. al riavvio nella versione nuova mostra "Alfred aggiornato" e cancella l'APK scaricato.
+ * 4. appena installato, BootReceiver mostra "Alfred aggiornato: tocca per riattivare l'ascolto"; alla riapertura
+ *    si cancella l'APK scaricato.
  *
  * Parte: all'apertura dell'app (al massimo ogni 30 minuti), quando il server annuncia una versione (`app.update`
  * sul WebSocket o push di soli dati) e dal pulsante "Cerca aggiornamenti" nelle Impostazioni.
@@ -89,7 +90,7 @@ class AppUpdater(
     fun onStartup() {
         val seen = prefs.getInt("versione_vista", 0)
         if (seen in 1 until installedCode) {
-            Notifications.push(context, "Alfred aggiornato", "Ora sei alla versione $installedName.", "settings")
+            // la notifica «Alfred aggiornato» la manda BootReceiver appena installato (MY_PACKAGE_REPLACED)
             dir.listFiles()?.forEach { it.delete() }
         }
         if (seen != installedCode) prefs.edit().putInt("versione_vista", installedCode).apply()

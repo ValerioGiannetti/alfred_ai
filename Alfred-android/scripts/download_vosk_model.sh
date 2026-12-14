@@ -20,7 +20,9 @@ fetch() {  # $1 = nome modello sul sito, $2 = cartella negli assets
   rm -rf "$dest"
   mkdir -p "$dest"
   cp -R "$TMP/$name/." "$dest/"
-  if command -v uuidgen >/dev/null; then uuidgen > "$dest/uuid"; else date +%s%N > "$dest/uuid"; fi
+  # identificativo FISSO (nome del modello): StorageService.sync() ricopia i modelli solo se cambia, quindi
+  # un aggiornamento dell'app non ricopia 100 MB a ogni versione
+  echo "$name" > "$dest/uuid"
   echo "✓ $2 ($(du -sh "$dest" | cut -f1))"
 }
 

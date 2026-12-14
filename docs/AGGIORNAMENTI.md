@@ -111,3 +111,17 @@ Da lì in poi: merge → qualche minuto → l'app si aggiorna da sola.
 ## Test
 `alfred-backend/tests/test_app_updates.py`: manifest valido, APK incompleto o manifest rotto non annunciati;
 annuncio una volta sola anche dopo un riavvio; APK e manifest solo con il token (401 senza, 404 se non c'è niente).
+
+## Modelli vocali nell'APK e ascolto dopo un aggiornamento
+- **Modelli vocali.** I tre modelli Vosk (italiano per i comandi, inglese per «Alfred», riconoscimento della voce;
+  circa 100 MB) non stanno nel repository. Il workflow Android li scarica con `scripts/download_vosk_model.sh` e
+  li tiene in **cache su GitHub**: si riscaricano solo se cambia lo script. Dopo la compilazione il passo
+  «Controllo modelli nell'APK» verifica che ci siano tutti e tre: se ne manca uno la build diventa rossa e non si
+  pubblica niente. All'inizio gli APK di GitHub uscivano senza modelli e l'app mostrava «Modelli vocali mancanti».
+- **Identificativo fisso.** Lo script scrive in ogni modello un identificativo fisso (il nome del modello) invece
+  di uno casuale, così a un aggiornamento l'app non ricopia i 100 MB dei modelli.
+- **Ascolto dopo un aggiornamento.** Android chiude l'app per aggiornarla e, da Android 14, non lascia ripartire
+  il microfono in background. Appena installata la versione nuova, `BootReceiver` (`MY_PACKAGE_REPLACED`) mostra
+  «Alfred aggiornato alla 1.0.N — tocca per riaprirlo e riattivare l'ascolto»: il tocco apre l'app e l'ascolto
+  riparte da solo. Se «Sempre in ascolto» è acceso ma la voce è spenta o in errore, l'app mostra l'avviso
+  «L'ascolto di «Alfred» è spento» con **Riattiva**.

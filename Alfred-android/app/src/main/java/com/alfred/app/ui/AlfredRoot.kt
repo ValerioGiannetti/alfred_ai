@@ -173,6 +173,16 @@ fun AlfredRoot(vm: MainViewModel, deepLink: String? = null, onDeepLinkHandled: (
     }
 
     LaunchedEffect(Unit) { vm.errors.collect { snackbar.showSnackbar(it) } }
+
+    // ascolto attivo nelle impostazioni ma la voce è in errore (o non è ripartita): avviso con «Riattiva»
+    LaunchedEffect(alwaysListening, listen) {
+        if (alwaysListening != true || listen !in setOf(ListenState.ERROR, ListenState.OFF)) return@LaunchedEffect
+        kotlinx.coroutines.delay(if (listen == ListenState.OFF) 6_000 else 1_000)
+        val r = snackbar.showSnackbar("L'ascolto di «Alfred» è spento", actionLabel = "Riattiva",
+            duration = androidx.compose.material3.SnackbarDuration.Long)
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed && ListenerController.hasMicPermission(context))
+            ListenerController.start(context)
+    }
     // nuova conversazione: svuota la chat (qui e sul server); profilo, ricordi e programmi restano
     var confirmClear by remember { mutableStateOf(false) }
     if (confirmClear) androidx.compose.material3.AlertDialog(
