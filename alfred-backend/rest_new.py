@@ -153,6 +153,10 @@ async def build_services():
         from alfred_agents.health import HealthData
         health = HealthData(store.db)
         await health.setup()
+        from alfred_agents import contacts as contacts_mod
+        contacts = contacts_mod.Contacts(store.db)   # rubrica del telefono: la collega all'hub qui sotto
+        await contacts.setup()
+        contacts_mod.configure(contacts)
         from alfred_agents.cookbook import Cookbook
         cookbook = Cookbook(store.db)
         await cookbook.setup()
@@ -226,7 +230,9 @@ async def build_services():
         svc = AlfredService(settings, store, memory, registry, brain, graph, concierge, food,
                             google=google, actions=actions, briefing=briefing, fcm=fcm, household=household,
                             trips=trips, products=products, study=study, documents=documents,
-                            cookbook=cookbook, projects=projects, health=health, traces=traces)
+                            cookbook=cookbook, projects=projects, health=health, traces=traces,
+                            contacts=contacts)
+        contacts.hub = svc.hub
         # Alfred può ingaggiare un esperto saltato dal router: lavora in background e risponde in chat
         from alfred_agents import delegate as delegate_mod
         delegate_mod.configure(svc.delegate, {n: sk.label for n, sk in registry.experts.items()})

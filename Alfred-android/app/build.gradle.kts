@@ -25,9 +25,10 @@ android {
         // dal CI: numero della build (aggiornamento automatico, docs/AGGIORNAMENTI.md); in locale resta 1
         versionCode = System.getenv("ALFRED_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("ALFRED_VERSION_NAME") ?: "1.0.0"
-        // solo i processori dei telefoni (ARM): le librerie native di ML Kit, MediaPipe e Vosk per x86/x86_64
-        // servono solo agli emulatori e raddoppiavano il peso dell'APK (docs/AGGIORNAMENTI.md)
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // solo i telefoni a 64 bit (arm64): le librerie native di ML Kit, MediaPipe e Vosk per gli altri processori
+        // (x86 degli emulatori, ARM a 32 bit dei telefoni molto vecchi) moltiplicavano il peso dell'APK
+        // (docs/AGGIORNAMENTI.md)
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // Chiave di firma FISSA (dai Secrets di GitHub): Android installa un aggiornamento solo se è firmato con la
@@ -64,6 +65,8 @@ android {
         // il modello TFLite va letto non compresso da ML Kit
         noCompress += listOf("tflite", "task")
     }
+    // librerie native compresse nell'APK: download circa dimezzato; Android le estrae all'installazione
+    packaging { jniLibs { useLegacyPackaging = true } }
     buildFeatures {
         compose = true
         buildConfig = true

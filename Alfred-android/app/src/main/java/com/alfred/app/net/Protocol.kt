@@ -94,6 +94,10 @@ object MsgType {
     const val PROJECTS_REQUEST = "projects.request"
     const val PROJECTS_UPDATE = "projects.update"
     const val HEALTH_SYNC = "health.sync"
+    // rubrica (contacts/PhoneContacts.kt): il server chiede un nome, il telefono risponde con al massimo 5 contatti
+    const val CONTACTS_LOOKUP = "contacts.lookup"
+    const val CONTACTS_RESULT = "contacts.result"
+    const val CONTACTS_SYNC = "contacts.sync"
     const val PANTRY_UPDATE = "pantry.update"
     const val PRODUCT_LOOKUP = "product.lookup"
     const val TRIP_UPDATE = "trip.update"
@@ -1259,6 +1263,25 @@ data class HealthDay(
 /** days = riepiloghi; clear = true quando l'utente smette di condividere (il server cancella tutto). */
 @Serializable
 data class HealthSyncPayload(val days: List<HealthDay> = emptyList(), val clear: Boolean = false)
+
+/** Server → telefono: cerca questo nome in rubrica. */
+@Serializable
+data class ContactsLookup(val reqId: String, val query: String)
+
+/** Telefono → server: i contatti trovati, oppure error = "off" (rubrica spenta o permesso negato) / "failed". */
+@Serializable
+data class ContactsResult(
+    val reqId: String,
+    val matches: List<com.alfred.app.contacts.PhoneContacts.Match> = emptyList(),
+    val error: String? = null,
+)
+
+/** Telefono → server: compleanni della rubrica (solo nome e data); clear = rubrica spenta. */
+@Serializable
+data class ContactsSync(
+    val birthdays: List<com.alfred.app.contacts.PhoneContacts.Birthday> = emptyList(),
+    val clear: Boolean = false,
+)
 
 /** 👍 (1) / 👎 (-1) / tolto (0) su una risposta: alimenta i dati per addestrare gli esperti (backend traces.py). */
 @Serializable

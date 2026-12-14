@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Cloud
@@ -117,6 +118,7 @@ fun SettingsScreen(vm: MainViewModel, padding: PaddingValues) {
         BriefingSection(settings, vm)
         RemindersSection(settings, vm)
         HealthSection(settings, vm)
+        ContactsSection(settings, vm)
         ProfileSection(settings, vm)
         VoiceSection(settings, listen, vm)
         AlfredVoiceSection(settings, vm)
@@ -716,6 +718,47 @@ private fun HealthSection(settings: AppSettings, vm: MainViewModel) {
                 koText = "Concessi $grantedCount su $total: quello che manca Alfred non lo vede",
                 action = "Rivedi",
             ) { launcher.launch(com.alfred.app.health.HealthSync.PERMISSIONS) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rubrica: un contatto per volta su richiesta, più i compleanni (contacts/PhoneContacts.kt)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun ContactsSection(settings: AppSettings, vm: MainViewModel) {
+    val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val resumed by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val granted = remember(resumed, settings.shareContacts) { com.alfred.app.contacts.PhoneContacts.granted(context) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { ok -> if (ok) vm.setShareContacts(true) }
+
+    Section("Rubrica", Icons.Outlined.Contacts) {
+        SwitchRow(
+            title = "Rubrica per Alfred",
+            subtitle = "Quando chiedi «scrivi a Marco» o «chiama la mamma», Alfred cerca solo quel nome nella rubrica " +
+                "del telefono (al massimo 5 contatti). La rubrica intera resta qui. Al server vanno anche nome e " +
+                "data dei compleanni, per ricordarteli. Spegnendo, i compleanni sul server vengono cancellati",
+            checked = settings.shareContacts && granted,
+            onChange = { on ->
+                when {
+                    !on -> vm.setShareContacts(false)
+                    granted -> vm.setShareContacts(true)
+                    else -> launcher.launch(android.Manifest.permission.READ_CONTACTS)
+                }
+            },
+        )
+        if (settings.shareContacts && !granted) PermissionRow(
+            ok = false, title = "Permesso Contatti", okText = "", action = "Impostazioni",
+            koText = "Negato: Alfred non può leggere la rubrica",
+        ) {
+            runCatching {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", context.packageName, null)))
+            }
         }
     }
 }

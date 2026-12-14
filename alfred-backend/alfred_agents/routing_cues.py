@@ -37,7 +37,10 @@ CUES: dict[str, re.Pattern] = {
                   r"giovedì|venerdì|sabato|domenica)", r"fissa(?:mi|re)? (?:un|il|la|lo|l')\s?(?:appuntament\w*|"
                   r"riunion\w*|incontr\w*|dentista|medico|visita)"),
     "comunicazioni": _rx(r"e-?mail\w*", r"mail", r"gmail", r"posta(?: elettronica| in arrivo)?", r"pec",
-                         r"allegat[oi]", r"newsletter", r"inbox", r"rispondi a [A-ZÀ-Ý]\w+", r"scrivi(?:gli|le)? "
+                         r"allegat[oi]", r"newsletter", r"inbox", r"rubrica", r"whatsapp", r"sms",
+                         r"(?<!si )(?<!mi )(?<!ti )(?<!ci )(?<!vi )chiama(?:re)? (?:la |il |lo |l'|mio |mia )?\w+",
+                         r"telefona(?:re)? a", r"numero di [A-ZÀ-Ý]\w+",
+                         r"compleann\w* (?:in|della) rubrica", r"compi(?:e|ono) gli anni", r"manda(?:gli|le)? un messaggio", r"rispondi a [A-ZÀ-Ý]\w+", r"scrivi(?:gli|le)? "
                          r"(?:un'|una )?(?:e-?mail|mail)"),
     "briefing": _rx(r"notizi\w*", r"news", r"com'è la giornata", r"come è la giornata", r"riepilogo della giornata",
                     r"com'è andata (?:oggi|la giornata)"),

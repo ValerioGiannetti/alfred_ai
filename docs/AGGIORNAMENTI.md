@@ -136,11 +136,14 @@ annuncio una volta sola anche dopo un riavvio; APK e manifest solo con il token 
 Il primo download dei modelli (circa 100 MB) parte con qualsiasi rete quando accendi l'ascolto: senza modelli la
 voce non funziona.
 
-### Solo processori ARM — `app/build.gradle.kts`
-Anche senza modelli l'APK pesava 210 MB: le librerie native di ML Kit, MediaPipe e Vosk erano incluse per 4 tipi di
-processore. Ora `abiFilters` tiene solo `arm64-v8a` (telefoni attuali) e `armeabi-v7a` (telefoni vecchi a 32 bit);
-x86/x86_64 servivano solo agli emulatori del PC. Per provare su emulatore, usarne uno con immagine ARM o togliere il
-filtro in locale.
+### APK leggero: solo arm64 e librerie compresse — `app/build.gradle.kts`
+Anche senza modelli l'APK pesava 210 MB, per le librerie native di ML Kit, MediaPipe e Vosk:
+- **4 tipi di processore.** Erano incluse per tutti e quattro. Ora `abiFilters` tiene solo `arm64-v8a`, cioè
+  tutti i telefoni degli ultimi anni. Restano esclusi gli emulatori x86 e i vecchi telefoni ARM a 32 bit; per un
+  emulatore serve un'immagine arm64, oppure si toglie il filtro in locale.
+- **Non compresse.** Erano salvate nell'APK senza compressione. Con `useLegacyPackaging = true` sono compresse: il
+  download è molto più piccolo e Android le estrae all'installazione, con qualche MB in più sul telefono e un
+  paio di secondi in più per installare.
 
 ### Aggiornamenti automatici solo in Wi-Fi — `data/AppUpdater.kt`
 - **Con i dati mobili** una versione nuova non si scarica da sola: lo stato diventa «la scarico appena sei in

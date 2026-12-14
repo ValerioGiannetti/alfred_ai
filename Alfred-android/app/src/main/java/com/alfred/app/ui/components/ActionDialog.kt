@@ -15,7 +15,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Event
@@ -133,7 +135,11 @@ fun ActionFlowDialog(
 
         is ActionFlow.Done -> {
             val r = flow.result
-            LaunchedEffect(r.proposalId) { delay(4000); onDismiss() } // si chiude da solo
+            LaunchedEffect(r.proposalId) {
+                // chiamata e messaggi (contacts.py): confermato, si apre subito il telefono / WhatsApp / SMS
+                r.url?.let { u -> phoneIntent(u)?.let { runCatching { context.startActivity(it) } } }
+                delay(4000); onDismiss()
+            } // si chiude da solo
             AlertDialog(
                 onDismissRequest = onDismiss,
                 containerColor = Color.White,
@@ -162,6 +168,18 @@ fun ActionFlowDialog(
 }
 
 
+/** tel: → telefono con il numero pronto; smsto: → SMS con il testo; wa.me → WhatsApp con il testo. */
+private fun phoneIntent(url: String): Intent? = when {
+    url.startsWith("tel:") -> Intent(Intent.ACTION_DIAL, Uri.parse(url))
+    url.startsWith("smsto:") -> {
+        val u = Uri.parse(url)
+        Intent(Intent.ACTION_SENDTO, Uri.parse(url.substringBefore('?')))
+            .putExtra("sms_body", u.getQueryParameter("body") ?: "")
+    }
+    url.startsWith("https://wa.me/") -> Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    else -> null
+}?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
 /** Azioni che tolgono qualcosa: pulsante rosso. */
 private val DESTRUCTIVE = setOf("calendar.delete", "plan.delete", "study.delete", "server.restart", "email.unsubscribe")
 
@@ -181,6 +199,8 @@ private fun kindUi(kind: String): KindUi = when (kind) {
     "email.unsubscribe" -> KindUi(Icons.Outlined.Unsubscribe, "Ti disiscrivo?", "Disiscrivimi", "Disiscrizione in corso…")
     "plan.delete" -> KindUi(Icons.Outlined.DeleteOutline, "Elimino il programma?", "Elimina", "Elimino il programma…")
     "study.delete" -> KindUi(Icons.Outlined.DeleteOutline, "Elimino il percorso?", "Elimina", "Elimino il percorso…")
+    "phone.call" -> KindUi(Icons.Outlined.Call, "Chiamo?", "Chiama", "Apro il telefono…")
+    "phone.message" -> KindUi(Icons.Outlined.Sms, "Mando questo messaggio?", "Apri e invia", "Apro i messaggi…")
     "server.restart" -> KindUi(Icons.Outlined.RestartAlt, "Riavvio il container?", "Riavvia", "Riavvio in corso…")
     else -> KindUi(Icons.Outlined.CheckCircle, "Confermi?", "Conferma", "Un momento…")
 }

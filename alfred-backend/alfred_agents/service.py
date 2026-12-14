@@ -215,7 +215,8 @@ def _scan_list(rows: list[dict]) -> list[dict]:
 class AlfredService:
     def __init__(self, settings, store, memory, registry, brain, graph, concierge=None, food_analyzer=None,
                  *, google=None, actions=None, briefing=None, fcm=None, household=None, trips=None, products=None,
-                 study=None, documents=None, cookbook=None, projects=None, health=None, traces=None):
+                 study=None, documents=None, cookbook=None, projects=None, health=None, traces=None,
+                 contacts=None):
         self.s = settings
         self.store = store
         self.memory = memory
@@ -234,7 +235,8 @@ class AlfredService:
         self.briefing = briefing
         # quadro della giornata per tutti gli esperti (dati in codice, cache di qualche minuto)
         from .overview import DayOverview
-        self.overview = (DayOverview(briefing, health=health, projects=projects)
+        self.contacts = contacts     # rubrica del telefono: ricerca su richiesta + compleanni (contacts.py)
+        self.overview = (DayOverview(briefing, health=health, projects=projects, contacts=contacts)
                          if briefing is not None else None)
         self.projects = projects     # Officina: progetti personali
         self.health = health         # riepiloghi da Health Connect (solo se l'utente li condivide)
@@ -341,6 +343,8 @@ class AlfredService:
             await self.on_projects(conn, env)
         elif t == P.HEALTH_SYNC:
             await self.on_health(conn, env)
+        elif t in (P.CONTACTS_RESULT, P.CONTACTS_SYNC):
+            await self.on_contacts(conn, env)
         elif t == P.CHAT_FEEDBACK:
             await self.on_feedback(conn, env)
         elif t in (P.RESEARCH_REQUEST, P.RESEARCH_GET, P.RESEARCH_UPDATE):
@@ -921,6 +925,23 @@ class AlfredService:
                 return
             n = await self.health.save(uid, [d for d in days if isinstance(d, dict)])
             log.info("Health Connect %s: %d giorni", uid, n)
+        if self.overview is not None:
+            self.overview.invalidate(uid)
+
+    async def on_contacts(self, conn: Connection, env: dict) -> None:
+        """Risposta a una ricerca in rubrica, oppure i compleanni (clear=true: rubrica spenta)."""
+        if self.contacts is None:
+            return
+        p, uid = env.get("payload") or {}, conn.user.id
+        if env["type"] == P.CONTACTS_RESULT:
+            self.contacts.resolve(uid, p)
+            return
+        if p.get("clear"):
+            await self.contacts.clear(uid)
+            log.info("Compleanni della rubrica di %s cancellati su richiesta", uid)
+        elif isinstance(p.get("birthdays"), list):
+            n = await self.contacts.save_birthdays(uid, [b for b in p["birthdays"] if isinstance(b, dict)])
+            log.info("Rubrica %s: %d compleanni", uid, n)
         if self.overview is not None:
             self.overview.invalidate(uid)
 
