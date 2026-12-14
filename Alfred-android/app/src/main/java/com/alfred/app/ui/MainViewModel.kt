@@ -269,6 +269,7 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun setGreeting(on: Boolean) = viewModelScope.launch { c.settings.setGreeting(on) }
     fun setAddressAs(value: String) = viewModelScope.launch { c.settings.setAddressAs(value) }
     fun setFollowUp(on: Boolean) = viewModelScope.launch { c.settings.setFollowUp(on) }
+    fun setCloudStt(on: Boolean) = viewModelScope.launch { c.settings.setCloudStt(on) }
 
     // aggiornamento automatico dell'app (data/AppUpdater.kt)
     val update = c.updater.state

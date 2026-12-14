@@ -22,11 +22,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
 import org.vosk.android.SpeechService
+import org.vosk.android.SpeechStreamService
 
 /**
  * Servizio in foreground (tipo "microphone") sempre in ascolto.
@@ -51,6 +53,12 @@ class AlfredListenerService : Service(), RecognitionListener {
     private var models: VoskModels? = null
     private var recognizer: Recognizer? = null
     private var speechService: SpeechService? = null
+    /** Comando con trascrizione precisa: Vosk legge da [micTee], che intanto conserva l'audio per il server. */
+    private var streamService: SpeechStreamService? = null
+    private var micTee: TeeMicStream? = null
+    /** "Un momento, signore" se la risposta a un comando vocale tarda. */
+    private var fillerJob: Job? = null
+    private var fillerCount = 0
     private var mode = Mode.WAKE
     private var settings = AppSettings()
     private var pendingAction: String? = null
@@ -110,6 +118,7 @@ class AlfredListenerService : Service(), RecognitionListener {
         }
         scope.launch {
             container.repository.voiceReplies.collect { reply ->
+                fillerJob?.cancel()
                 if (settings.ttsEnabled) {
                     followUpJob?.cancel()
                     tts?.speak(reply)?.let { replyIds += it }
@@ -270,7 +279,7 @@ class AlfredListenerService : Service(), RecognitionListener {
         if (mode != Mode.COMMAND || commandListening) return
         try {
             val rec = Recognizer(m.command, SAMPLE_RATE).apply { m.speaker?.let { setSpeakerModel(it) } }
-            startRecognition(rec)
+            startRecognition(rec, capture = settings.cloudStt)
             commandListening = true
             publish(ListenState.COMMAND, if (followUp) "Continui pure…" else "Ti ascolto…")
             // il tempo per parlare parte da qui, non dall'inizio del saluto; nel seguito è più corto:
@@ -316,9 +325,20 @@ class AlfredListenerService : Service(), RecognitionListener {
                 Notifications.update(this, "Comando ignorato: app bloccata")
             } else {
                 container.repository.sendChat(text, source = "voice")
+                startFiller()
             }
         }
         resumeOrStop()
+    }
+
+    /** Se la risposta non arriva entro [FILLER_MS], Alfred dice "Un momento, signore": sa che hai parlato. */
+    private fun startFiller() {
+        fillerJob?.cancel()
+        if (!settings.ttsEnabled) return
+        fillerJob = scope.launch {
+            delay(FILLER_MS)
+            tts?.speak(AlfredTts.filler(settings.addressAs, fillerCount++))
+        }
     }
 
     private fun resumeOrStop() {
@@ -548,13 +568,26 @@ class AlfredListenerService : Service(), RecognitionListener {
 
     // ---------------- Riconoscimento ----------------
 
-    private fun startRecognition(rec: Recognizer) {
+    private fun startRecognition(rec: Recognizer, capture: Boolean = false) {
         stopRecognition()
         recognizer = rec
+        if (capture) {
+            // comando: Vosk legge dal nostro microfono, che conserva l'audio per la trascrizione sul server
+            val tee = runCatching { TeeMicStream() }.getOrNull()
+            if (tee != null) {
+                micTee = tee
+                streamService = SpeechStreamService(rec, tee, SAMPLE_RATE).also { it.start(this) }
+                return
+            }
+        }
         speechService = SpeechService(rec, SAMPLE_RATE).also { it.startListening(this) }
     }
 
     private fun stopRecognition() {
+        streamService?.stop()
+        streamService = null
+        micTee?.close()
+        micTee = null
         speechService?.let {
             it.stop()
             it.shutdown()
@@ -605,7 +638,21 @@ class AlfredListenerService : Service(), RecognitionListener {
                     Notifications.update(this, "Voce non riconosciuta: comando ignorato")
                     finishCommand(null)
                 } else {
-                    finishCommand(text)
+                    val pcm = micTee?.pcm()
+                    if (settings.cloudStt && pcm != null && pcm.size >= MIN_CLOUD_AUDIO) {
+                        // trascrizione precisa sul server; se non arriva in tempo resta quella di Vosk
+                        commandListening = false
+                        commandTimeout?.cancel()
+                        stopRecognition()
+                        publish(ListenState.COMMAND, "Ho capito, un attimo…")
+                        scope.launch {
+                            val cloud = withTimeoutOrNull(CLOUD_STT_MS) { CloudStt.transcribe(settings, pcm) }
+                            Log.i(TAG, "Comando: Vosk «$text» · server «${cloud ?: "-"}»")
+                            if (mode == Mode.COMMAND) finishCommand(cloud?.takeIf { it.isNotBlank() } ?: text)
+                        }
+                    } else {
+                        finishCommand(text)
+                    }
                 }
             }
         }
@@ -750,6 +797,9 @@ class AlfredListenerService : Service(), RecognitionListener {
         private const val COMMAND_TIMEOUT_MS = 8_000L
         /** Seguito della conversazione: secondi per cominciare a parlare, poi torna ad aspettare "Alfred". */
         private const val FOLLOW_UP_TIMEOUT_MS = 6_000L
+        private const val FILLER_MS = 1_800L
+        private const val CLOUD_STT_MS = 4_500L
+        private const val MIN_CLOUD_AUDIO = 16_000          // mezzo secondo di audio
         private const val FOLLOW_UP_GRACE_MS = 400L
         /** Quando hai cominciato a parlare: tempo massimo per finire la frase. */
         private const val COMMAND_SPEECH_MS = 15_000L

@@ -88,6 +88,8 @@ data class AppSettings(
     val addressAs: String = "signore",
     /** Conversazione continua: dopo la risposta a voce resta in ascolto qualche secondo, senza ridire "Alfred". */
     val followUp: Boolean = true,
+    /** Comandi vocali trascritti sul server (Whisper di Groq): molto più precisi di Vosk; senza rete resta Vosk. */
+    val cloudStt: Boolean = true,
     /** Voce del TTS (nome tecnico); null = predefinita del sistema. */
     val ttsVoice: String? = null,
     val ttsRate: Float = 1.0f,
@@ -143,6 +145,7 @@ class SettingsRepository(private val context: Context) {
         val BRIEF_PM = booleanPreferencesKey("briefing_evening")
         val BRIEF_PM_TIME = stringPreferencesKey("briefing_evening_time")
         val AUTO_UPDATE = booleanPreferencesKey("auto_update")
+        val CLOUD_STT = booleanPreferencesKey("cloud_stt")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p: Preferences ->
@@ -177,6 +180,7 @@ class SettingsRepository(private val context: Context) {
             greetingEnabled = p[Keys.GREETING] ?: true,
             addressAs = p[Keys.ADDRESS_AS] ?: "signore",
             followUp = p[Keys.FOLLOW_UP] ?: true,
+            cloudStt = p[Keys.CLOUD_STT] ?: true,
             ttsVoice = p[Keys.VOICE],
             ttsRate = p[Keys.RATE] ?: 1.0f,
             ttsPitch = p[Keys.PITCH] ?: 1.0f,
@@ -257,6 +261,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGreeting(enabled: Boolean) = context.dataStore.edit { it[Keys.GREETING] = enabled }
     suspend fun setAddressAs(value: String) = context.dataStore.edit { it[Keys.ADDRESS_AS] = value }
     suspend fun setFollowUp(enabled: Boolean) = context.dataStore.edit { it[Keys.FOLLOW_UP] = enabled }
+
+    suspend fun setCloudStt(enabled: Boolean) = context.dataStore.edit { it[Keys.CLOUD_STT] = enabled }
 
     suspend fun setAutoUpdate(enabled: Boolean) = context.dataStore.edit { it[Keys.AUTO_UPDATE] = enabled }
 

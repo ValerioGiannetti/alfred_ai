@@ -186,6 +186,8 @@ data class ChatPayload(
     val agent: String? = null,
     /** Id del messaggio utente a cui si risponde. */
     val replyTo: String? = null,
+    /** Messaggio vocale: la versione breve da leggere ad alta voce (il testo intero resta in chat). */
+    val speak: String? = null,
     /** Il server ha la traccia di questa risposta: si può valutare con 👍/👎. */
     val rateable: Boolean = false,
     /** Messaggio spontaneo (briefing) da notificare se l'app non è in primo piano. */
