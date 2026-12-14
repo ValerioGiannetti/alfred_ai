@@ -285,6 +285,15 @@ class DevOps:
         self.ignore_file = Path(os.getenv("DEVOPS_IGNORE_FILE") or
                                 Path(os.getenv("ALFRED_DB_PATH", "alfred.db")).resolve().parent / "devops_ignored.json")
         self.ignored: set[str] = self._load_ignored()
+        # riparazioni automatiche (self_heal): container caduti riavviati da soli, disco liberato
+        self.auto_restart = os.getenv("DEVOPS_AUTO_RESTART", "true").lower() == "true"
+        self.max_restarts = int(os.getenv("DEVOPS_MAX_RESTARTS_PER_HOUR", "2"))
+        self._restarts: dict[str, list[float]] = {}
+        self._disk_cleaned = 0.0
+        self.backup = None                     # backup.Backup: i suoi problemi diventano problemi del server
+        self.autonomy = None                   # autonomy.Autonomy: ogni riparazione finisce nel registro
+        self.cleaner = None                    # cleanup.Cleanup: cestino scaduto da svuotare se il disco è pieno
+        self.self_name = os.getenv("HOSTNAME", "")[:12]
 
     def _load_ignored(self) -> set[str]:
         try:
@@ -325,6 +334,8 @@ class DevOps:
         for d, days in (await self.certs()).items():
             if days is not None and days < 10:
                 out.append(f"il certificato HTTPS di {d} scade tra {days} giorni")
+        if self.backup is not None:
+            out += self.backup.problems()
         if self.secrets is not None:
             try:
                 out += await self.secrets.problems(self.docker)
@@ -364,8 +375,95 @@ class DevOps:
                 log.info("DevOps: controllo non riuscito: %s", e)
             await asyncio.sleep(self.interval_s)
 
+    # ---- riparazioni automatiche
+    def crashed(self, cs: list[dict]) -> list[dict]:
+        """Container da riavviare: fermi per errore o non in salute. Non quelli fermati apposta (uscita 0 o
+        nell'elenco degli ignorati), non quelli che Docker sta già riavviando, non Alfred stesso."""
+        out = []
+        for c in cs:
+            if c["name"] in self.ignored or (self.self_name and c["id"].startswith(self.self_name)):
+                continue
+            if (c["state"] in ("exited", "dead") and not c["status"].startswith("Exited (0)")) or \
+                    (c["state"] == "running" and c["health"] == "unhealthy"):
+                out.append(c)
+        return out
+
+    async def self_heal(self) -> list[str]:
+        """Riavvia da solo i container caduti (al massimo `max_restarts` volte all'ora per container) e libera il
+        disco se è pieno oltre l'85%. Ritorna le frasi per l'avviso; ogni azione va nel registro dell'autonomia."""
+        done: list[str] = []
+        now = time.time()
+        if self.auto_restart and self.docker.enabled:
+            try:
+                cs = await self.docker.containers()
+            except httpx.HTTPError:
+                cs = []
+            for c in self.crashed(cs):
+                if c["state"] != "running" and not await self._crash_exit(c):
+                    continue          # fermato con docker stop (SIGTERM/SIGKILL senza OOM): è voluto
+                recent = [t for t in self._restarts.get(c["name"], []) if now - t < 3600]
+                if len(recent) >= self.max_restarts:
+                    continue          # resta un problema: arriva l'allarme normale («non riparte»)
+                why = c["status"] if c["health"] != "unhealthy" else "non in salute"
+                try:
+                    await self.docker.restart(c["id"])
+                    recent.append(now)
+                    msg, status = f"Ho riavviato {c['name']} (era: {why})", "done"
+                except (httpx.HTTPError, PermissionError) as e:
+                    msg, status = f"Non sono riuscito a riavviare {c['name']} ({e})", "failed"
+                self._restarts[c["name"]] = recent
+                log.warning("DevOps: %s", msg)
+                done.append(msg + (f", tentativo {len(recent)} di {self.max_restarts} in un'ora"
+                                   if status == "done" and len(recent) > 1 else ""))
+                await self._record("server.restart", f"Riavvio automatico di {c['name']}", why, status, msg)
+        r = host_resources()
+        if (r.get("disk_total") and r["disk_free"] / r["disk_total"] < 0.15 and now - self._disk_cleaned > 6 * 3600
+                and self.cleaner is not None):
+            self._disk_cleaned = now
+            try:
+                res = await self.cleaner.purge()
+                freed = res.get("bytes", 0)
+                if self.backup is not None:
+                    self.backup._prune_local()
+                msg = (f"Disco oltre l'85%: ho svuotato il cestino scaduto ({freed / 2**20:.0f} MB liberati). "
+                       "Se non basta, chiedimi una pulizia del server")
+                status = "done"
+            except Exception as e:  # noqa: BLE001
+                msg, status = f"Disco oltre l'85%: pulizia automatica non riuscita ({e})", "failed"
+            done.append(msg)
+            await self._record("server.cleanup", "Pulizia automatica del disco", "disco oltre l'85%", status, msg)
+        return done
+
+    async def _crash_exit(self, c: dict) -> bool:
+        """Uscita per errore? 143 (SIGTERM) e 137 (SIGKILL) senza memoria esaurita sono un `docker stop`."""
+        try:
+            st = (await self.docker.inspect(c["id"])).get("State") or {}
+        except httpx.HTTPError:
+            return False
+        code = st.get("ExitCode")
+        if st.get("OOMKilled"):
+            return True
+        return code not in (0, 137, 143, None)
+
+    async def _record(self, kind: str, title: str, summary: str, status: str, message: str) -> None:
+        if self.autonomy is None:
+            return
+        for uid in self.admins:
+            try:
+                await self.autonomy.record(uid, kind, title, summary, "devops",
+                                           {"status": status, "message": message})
+            except Exception:  # noqa: BLE001
+                log.exception("Registro dell'autonomia non aggiornato")
+
     async def check(self) -> tuple[list[str], list[str]]:
-        """Problemi nuovi → push agli admin; problemi risolti → push di "tutto ok". Restituisce (nuovi, risolti)."""
+        """Prima le riparazioni automatiche (avviso a cose fatte), poi i problemi: nuovi → push agli admin;
+        risolti → push di "tutto ok". Restituisce (nuovi, risolti)."""
+        healed = await self.self_heal()
+        if healed and self.notify:
+            if any(h.startswith("Ho riavviato") for h in healed):
+                await asyncio.sleep(20)       # il tempo di ripartire, così il controllo qui sotto vede l'esito
+            for uid in self.admins:
+                await self.notify(uid, "🔧 Server: riparato da solo", "; ".join(healed))
         now = await self.problems()
         keys = {p.split(":")[0].split(" (")[0]: p for p in now}
         new = [p for k, p in keys.items() if k not in self.active]
@@ -390,6 +488,11 @@ class DevOps:
         if not self.can_use(user_id) or not self.admins:
             return None
         out: dict[str, Any] = {"problems": await self.problems()}
+        if self.backup is not None:
+            out["backup"] = self.backup.summary()
+        # la domenica: riepilogo della settimana (cosa ho fatto da solo, backup)
+        if datetime.now().weekday() == 6:
+            out["week"] = await self.week(user_id)
         if self.ignored:
             out["ignored"] = sorted(self.ignored)
         if self.github.enabled:
@@ -400,6 +503,25 @@ class DevOps:
             except httpx.HTTPError as e:
                 out["github_error"] = type(e).__name__
         return out
+
+    async def week(self, user_id: str) -> dict:
+        """Riepilogo degli ultimi 7 giorni: azioni fatte da Alfred da solo (registro dell'autonomia) e backup."""
+        w: dict[str, Any] = {}
+        if self.autonomy is not None:
+            hist = [h for h in await self.autonomy.history(user_id, days=7, limit=500) if h["source"] != "confermata"]
+            names = {"server.restart": "riavvii di container", "server.cleanup": "pulizie del disco",
+                     "calendar.create": "eventi creati", "calendar.update": "eventi spostati",
+                     "email.send": "email inviate", "email.unsubscribe": "disiscrizioni"}
+            by: dict[str, int] = {}
+            for h in hist:
+                k = names.get(h["kind"], h["kind"])
+                by[k] = by.get(k, 0) + 1
+            w["actions"] = len(hist)
+            w["failed"] = sum(1 for h in hist if h["status"] != "done")
+            w["by"] = sorted(by.items(), key=lambda kv: -kv[1])[:5]
+        if self.backup is not None:
+            w["backups_ok"], w["backups"] = self.backup.week()
+        return w
 
     async def aclose(self) -> None:
         await self.docker.aclose()

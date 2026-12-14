@@ -32,7 +32,9 @@ USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify"   # leggere, bozze e invio (niente cancellazione definitiva)
-SCOPES = ["openid", "email", CALENDAR_SCOPE, GMAIL_SCOPE]
+# solo i file creati da Alfred (la cartella dei backup cifrati), mai il resto del Drive: alfred_google/drive.py
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+SCOPES = ["openid", "email", CALENDAR_SCOPE, GMAIL_SCOPE, DRIVE_SCOPE]
 
 STATE_TTL_S = 600
 
