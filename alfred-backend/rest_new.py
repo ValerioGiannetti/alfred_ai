@@ -324,6 +324,17 @@ async def build_services():
         if os.getenv("BACKUP", "on").lower() not in ("off", "0", "false"):
             svc.backup.start()
             stack.push_async_callback(svc.backup.stop)
+        # obiettivi lunghi (goals.py): piani a passi che Alfred segue per giorni, in background
+        from alfred_agents import goals as goals_mod
+        svc.goals = goals_mod.GoalStore(store.db)
+        await svc.goals.setup()
+        goals_mod.configure(svc.goals, {n: sk.label for n, sk in registry.experts.items()}, settings.timezone)
+        briefing.goals = svc.goals
+        svc.goal_runner = goals_mod.GoalRunner(svc.goals, svc.run_goal_step,
+                                               lambda uid, title, text: svc.notify_user(uid, title, text, tag="goal"),
+                                               tz=settings.timezone)
+        svc.goal_runner.start()
+        stack.push_async_callback(svc.goal_runner.stop)
         # regole «quando… allora…» (triggers.py): email nuove, orari, dispensa, problemi del server
         from alfred_agents import triggers as triggers_mod
         svc.triggers = triggers_mod.Triggers(store.db, household, lambda uid: store.timezone(uid, settings.timezone))
@@ -338,6 +349,10 @@ async def build_services():
             except Exception:  # noqa: BLE001
                 log.exception("Avviso email importante non riuscito")
             await svc.triggers.emit(uid, "email.received", data)
+            try:                                   # passi di obiettivi in attesa di questa risposta
+                await svc.goal_runner.on_email(uid, data)
+            except Exception:  # noqa: BLE001
+                log.exception("Obiettivi: email non controllata")
         habits.on_new = _on_new_mail
         devops.on_problem = lambda uid, prob: svc.triggers.emit(uid, "server.problem", {
             "problem": prob, "day": time.strftime("%Y-%m-%d")})

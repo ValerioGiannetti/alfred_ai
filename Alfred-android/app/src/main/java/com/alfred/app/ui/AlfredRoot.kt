@@ -85,6 +85,7 @@ import com.alfred.app.ui.screens.SettingsScreen
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.MenuBook
@@ -117,6 +118,7 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector, val
     Study("study", "Studio", Icons.Outlined.School, DestGroup.Knowledge),
     Projects("projects", "Officina", Icons.Outlined.Build, DestGroup.Knowledge),
     Research("research", "Ricerche", Icons.Outlined.TravelExplore, DestGroup.Knowledge),
+    Goals("goals", "Obiettivi", Icons.Outlined.Flag, DestGroup.Knowledge),
     Settings("settings", "Impostazioni", Icons.Outlined.Settings, DestGroup.Bottom),
 }
 
@@ -366,6 +368,12 @@ fun AlfredRoot(vm: MainViewModel, deepLink: String? = null, onDeepLinkHandled: (
                 }
                 composable(Dest.Research.route) {
                     com.alfred.app.ui.screens.ResearchScreen(vm, padding, onAskAlfred = { text ->
+                        vm.sendChat(text)
+                        navigateTo(Dest.Chat)
+                    })
+                }
+                composable(Dest.Goals.route) {
+                    com.alfred.app.ui.screens.GoalsScreen(vm, padding, onAskAlfred = { text ->
                         vm.sendChat(text)
                         navigateTo(Dest.Chat)
                     })

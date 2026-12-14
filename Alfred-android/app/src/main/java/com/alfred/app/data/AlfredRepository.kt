@@ -596,6 +596,13 @@ class AlfredRepository(
     }
 
     // ---------- autonomia ----------
+    // obiettivi lunghi: elenco, avanzamento, diario (goals.py)
+    private val _goals = MutableStateFlow<com.alfred.app.net.GoalsData?>(null)
+    val goals: StateFlow<com.alfred.app.net.GoalsData?> = _goals.asStateFlow()
+    fun requestGoals() { socket.send(Envelope(type = MsgType.GOALS_REQUEST)) }
+    fun goalAction(id: Long, action: String) =
+        socket.send(Envelope.of(MsgType.GOALS_ACTION, com.alfred.app.net.GoalAction(id, action)))
+
     private val _autonomy = MutableStateFlow<com.alfred.app.net.AutonomyData?>(null)
     val autonomy: StateFlow<com.alfred.app.net.AutonomyData?> = _autonomy.asStateFlow()
     private val _autoDone = MutableStateFlow<List<com.alfred.app.net.AutonomyDone>>(emptyList())
@@ -1112,6 +1119,7 @@ class AlfredRepository(
             MsgType.BODY_DATA -> env.decodePayload<com.alfred.app.net.BodyData>()?.let { _body.value = it }
             MsgType.USAGE_DATA -> env.decodePayload<com.alfred.app.net.UsageData>()?.let { _usage.value = it }
             MsgType.AUTONOMY_DATA -> env.decodePayload<com.alfred.app.net.AutonomyData>()?.let { _autonomy.value = it }
+            MsgType.GOALS_DATA -> env.decodePayload<com.alfred.app.net.GoalsData>()?.let { _goals.value = it }
             MsgType.AUTONOMY_DONE -> env.decodePayload<com.alfred.app.net.AutonomyDone>()?.let { d ->
                 _autoDone.update { l -> (l.filterNot { it.logId == d.logId } + d).takeLast(5) }
             }

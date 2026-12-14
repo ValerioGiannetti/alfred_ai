@@ -76,6 +76,7 @@ class BriefingBuilder:
             "devops": self.devops.briefing(user_id) if self.devops and kind in ("mattino", "oggi") else self._none(),
             "trips": self._trips(user_id, target, tz),
             "money": self._money(user_id) if kind in ("mattino", "oggi") else self._none(),
+            "goals": self._goals(user_id, tz) if kind in ("mattino", "oggi") else self._none(),
         }
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
         for key, res in zip(tasks, results):
@@ -88,6 +89,15 @@ class BriefingBuilder:
 
     async def _none(self):
         return None
+
+    goals = None          # goals.GoalStore (impostato all'avvio): una riga per obiettivo attivo
+
+    async def _goals(self, user_id: str, tz: str):
+        if self.goals is None:
+            return None
+        from .goals import goal_brief
+        gs = await self.goals.list(user_id, include_closed=False)
+        return [goal_brief(g, ZoneInfo(tz)) for g in gs] or None
 
     async def _weather(self, user_id, profile, tz, target: date):
         """Meteo di dove sei: posizione del telefono (se aggiornata negli ultimi 3 giorni), poi la città in cui
@@ -320,6 +330,8 @@ def briefing_text(data: dict[str, Any]) -> str:
         if gh:
             lines.append(f"GitHub: {gh['review']} PR da revisionare, {gh['assigned']} issue assegnate"
                          + (", workflow falliti: " + "; ".join(gh["failing"]) if gh["failing"] else ""))
+    if data.get("goals"):
+        lines.append("Obiettivi che sto seguendo: " + "; ".join(data["goals"]))
     home = data.get("home") or {}
     for t in home.get("due") or []:
         left = t["days_left"]

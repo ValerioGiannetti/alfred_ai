@@ -44,6 +44,7 @@ class Turn:
     proposals: list[dict] = field(default_factory=list)   # envelope concierge.booking.proposal pronti
     errors: list[str] = field(default_factory=list)
     delegations: list[str] = field(default_factory=list)   # esperti ingaggiati da Alfred in background
+    goal: dict | None = None                              # passo di un obiettivo in corso {goal_id, step_id}
 
 
 current_turn: contextvars.ContextVar[Turn | None] = contextvars.ContextVar("alfred_turn", default=None)
@@ -460,4 +461,10 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         ref = make_reference_tool(skill)
         if ref is not None:
             tools.setdefault(name, []).append(ref)
+    # obiettivi lunghi (goals.py): Alfred li crea e li gestisce; ogni esperto, durante un passo, può mettere il
+    # passo in attesa o dichiarare l'obiettivo raggiunto
+    from .goals import GOAL_STEP_TOOLS, GOAL_TOOLS
+    tools.setdefault(registry.orchestrator_name, []).extend(GOAL_TOOLS)
+    for name in registry.experts:
+        tools.setdefault(name, []).extend(GOAL_STEP_TOOLS)
     return tools

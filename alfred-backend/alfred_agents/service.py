@@ -323,6 +323,8 @@ class AlfredService:
             self._spawn(self.on_usage(conn, env))
         elif t in (P.AUTONOMY_REQUEST, P.AUTONOMY_UNDO, P.AUTONOMY_RULE, P.TRIGGER_UPDATE, P.LESSON_UPDATE):
             self._spawn(self.on_autonomy(conn, env))
+        elif t in (P.GOALS_REQUEST, P.GOALS_ACTION):
+            self._spawn(self.on_goals(conn, env))
         elif t in (P.BODYSCAN_RUN, P.BODYSCAN_LIST, P.BODYSCAN_DELETE):
             self._spawn(self.on_bodyscan(conn, env))
         elif t.startswith(P.CONCIERGE_PREFIX):
@@ -1619,6 +1621,84 @@ class AlfredService:
                 await self.push(uid, f"{label} ha risposto", (res.get("message") or "")[:180], tag="delegate")
             except Exception:  # noqa: BLE001
                 log.exception("Push dell'ingaggio non inviata")
+
+    # ------------------------------------------------------------------ obiettivi lunghi (goals.py)
+    goals = None
+    goal_runner = None
+
+    async def run_goal_step(self, uid: str, g: dict, step: dict) -> dict:
+        """Un passo di un obiettivo: l'esperto lavora in background (senza bloccare la chat), poi il risultato
+        va in chat e in cronologia (si può rispondere: «sì, manda la mail»)."""
+        from langchain_core.messages import AIMessage
+
+        from .auth import User
+        from .goals import step_task, take_step_state
+        from .graph import run_assignment
+        from zoneinfo import ZoneInfo
+        fam, _, member = uid.partition("_")
+        conn = _BackgroundConn(User(family_id=fam, member_id=member))
+        expert = step["expert"]
+        tz = await self.store.timezone(uid, self.s.timezone)
+        task = step_task(g, step, ZoneInfo(tz))
+        profile = await self.store.profile(uid)
+        ctx, domain_ctx = await self._context(uid, profile, f"{g['title']}: {step['title']}", False)
+        # from_trigger: le azioni verso l'esterno chiedono conferma, salvo autorizzazioni valide anche per le regole
+        turn = Turn(user_id=uid, profile=profile, default_city=self.s.default_city, tz=tz,
+                    location=(await self.store.settings(uid)).get("location"), household=fam,
+                    user_text=f"[obiettivo] {g['title']}: {step['title']}", from_trigger=True,
+                    goal={"goal_id": g["id"], "step_id": step["id"]})
+        token = current_turn.set(turn)
+        try:
+            res = await run_assignment(self.brain, self.registry, {"expert": expert, "task": task},
+                                       [HumanMessage(content=task)], ctx, domain_ctx,
+                                       getattr(self.s, "delegate_timeout", 300))
+        finally:
+            current_turn.reset(token)
+        res["goal_state"] = take_step_state(step["id"])
+        if res.get("error"):
+            return res
+        label = self.registry.label(expert)
+        head = f"🎯 {g['title']} · passo {step['idx'] + 1}: {step['title']}"
+        res["message"] = f"**{head}**\n{res.get('message') or 'Fatto.'}"
+        config = {"configurable": {"thread_id": uid}}
+        async with self.user_locks[uid]:          # solo per scrivere in cronologia e consegnare
+            await self.graph.aupdate_state(config, {"messages": [AIMessage(
+                content=res["message"], name=expert, id=res["id"], additional_kwargs={"ts": int(time.time() * 1000)})]},
+                as_node="finish")
+            await self._deliver(conn, [res], turn, None)
+        if not self.hub.conns.get(uid):
+            try:
+                await self.push(uid, f"🎯 {g['title']}", f"{label}: {step['title']}", tag="goal")
+            except Exception:  # noqa: BLE001
+                log.exception("Push dell'obiettivo non inviata")
+        return res
+
+    async def on_goals(self, conn: Connection, env: dict) -> None:
+        uid, t, p = conn.user.id, env["type"], env.get("payload") or {}
+        if self.goals is None:
+            await conn.send(P.envelope(P.GOALS_DATA, {"goals": [], "enabled": False}))
+            return
+        msg = None
+        try:
+            if t == P.GOALS_ACTION:
+                gid, action = int(p["id"]), str(p["action"])
+                status = {"pause": "paused", "resume": "active", "cancel": "cancelled"}.get(action)
+                if action == "complete":
+                    ok = await self.goals.get(uid, gid) is not None
+                    if ok:
+                        await self.goals.complete(gid, "Segnato come raggiunto dall'utente")
+                elif status:
+                    ok = await self.goals.set_status(uid, gid, status, {"pause": "Messo in pausa dall'app",
+                                                                        "resume": "Ripreso dall'app",
+                                                                        "cancel": "Chiuso dall'app"}[action])
+                else:
+                    ok = False
+                msg = "Obiettivo aggiornato" if ok else "Obiettivo non trovato"
+        except (KeyError, TypeError, ValueError):
+            await conn.send(P.error("Dati non validi", "bad_request", t))
+            return
+        await conn.send(P.envelope(P.GOALS_DATA, {"goals": await self.goals.list(uid), "enabled": True,
+                                                  "message": msg}))
 
     async def _learn_route(self, text: str, expert: str) -> None:
         """Il router aveva saltato questo esperto: la frase diventa un esempio (subito per il confronto di
