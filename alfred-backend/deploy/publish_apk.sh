@@ -3,7 +3,9 @@
 #
 #   bash publish_apk.sh <versionCode> [cartella]        # cartella predefinita: /opt/alfred_ai
 #
-# Prima il CI copia con scp in <cartella>/app-android/ i file alfred.apk e version.json. Questo script:
+# Prima il CI copia con scp in <cartella>/app-android/ i file alfred.apk, version.json e questo script, poi lo
+# esegue come file (NON con "bash -s < script": i comandi docker leggerebbero il resto dello script dall'ingresso).
+# Per sicurezza ogni "docker compose exec" legge comunque da /dev/null. Questo script:
 #   1. controlla che l'APK corrisponda al manifest (dimensione e SHA-256);
 #   2. li copia nel volume dei dati del container di Alfred, in /data/app/android/: prima l'APK con un nome
 #      temporaneo, poi lo rinomina, e il manifest per ULTIMO, così Alfred non annuncia mai un APK a metà;
@@ -42,13 +44,19 @@ for n, s in cfg.get("services", {}).items():
 
 # se il backend si sta riavviando (deploy in contemporanea) si riprova per un paio di minuti
 for i in $(seq 1 24); do
-  if docker compose exec -T "$SERVICE" mkdir -p "$DEST" 2>/dev/null; then break; fi
+  if docker compose exec -T "$SERVICE" mkdir -p "$DEST" </dev/null 2>/dev/null; then break; fi
   [ "$i" = 24 ] && { echo "::error::il container $SERVICE non risponde"; exit 1; }
   sleep 5
 done
 docker compose cp "$SRC/alfred.apk" "$SERVICE:$DEST/alfred.apk.part"
-docker compose exec -T "$SERVICE" mv -f "$DEST/alfred.apk.part" "$DEST/alfred.apk"
+docker compose exec -T "$SERVICE" mv -f "$DEST/alfred.apk.part" "$DEST/alfred.apk" </dev/null
 docker compose cp "$SRC/version.json" "$SERVICE:$DEST/version.json.part"
-docker compose exec -T "$SERVICE" mv -f "$DEST/version.json.part" "$DEST/version.json"
+docker compose exec -T "$SERVICE" mv -f "$DEST/version.json.part" "$DEST/version.json" </dev/null
+# controllo finale: dentro il container ci devono essere il manifest giusto e l'APK della dimensione giusta
+got="$(docker compose exec -T "$SERVICE" python -c '
+import json, os, sys
+d = json.load(open(sys.argv[1] + "/version.json"))
+print(d["versionCode"], os.path.getsize(sys.argv[1] + "/alfred.apk"))' "$DEST" </dev/null)"
+[ "$got" = "$CODE $want_size" ] || { echo "::error::nel container trovo '$got', atteso '$CODE $want_size'"; exit 1; }
 rm -f "$SRC/alfred.apk" "$SRC/version.json"
-echo "APK $CODE pubblicato: Alfred avviserà le app entro un minuto"
+echo "APK $CODE pubblicato e verificato nel container: Alfred avviserà le app entro un minuto"
