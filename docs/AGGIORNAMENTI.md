@@ -30,7 +30,11 @@ Le pull request compilano e basta: niente pubblicazione.
 - `rest_new.py`: `GET /app/android/latest.json` e `GET /app/android/alfred.apk`, **solo con il token della
   famiglia** (senza: 401). La cartella si può cambiare con `APP_UPDATES_DIR` (predefinita:
   `<cartella del database>/app/android`, cioè `/data/app/android` nel container).
-- `deploy/publish_apk.sh` (lanciato dal CI via SSH, con la stessa chiave del deploy del backend): controlla
+- `deploy/publish_apk.sh`: il CI lo copia sul server con `scp` insieme all'APK e lo esegue **come file** (con la
+  stessa chiave del deploy del backend). All'inizio veniva passato con `bash -s < script`: il primo
+  `docker compose exec` leggeva il resto dello script dall'ingresso e il job risultava verde senza aver
+  pubblicato niente; ora ogni `exec` legge da `/dev/null` e alla fine lo script **verifica** dentro il container
+  che manifest e APK siano quelli giusti (altrimenti il job diventa rosso). Lo script controlla
   impronta e dimensione, copia nel container con `docker compose cp` (prima l'APK con un nome temporaneo, poi il
   manifest per ultimo) e riprova per due minuti se il backend si sta riavviando nello stesso momento.
 

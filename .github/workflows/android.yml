@@ -170,7 +170,9 @@ jobs:
         run: |
           SSH="ssh -i $HOME/.ssh/id_deploy -p $PORT -o BatchMode=yes"
           $SSH "$USER@$HOST" "mkdir -p '$DIR/app-android'"
+          # lo script va sul server come file e si esegue da lì: passato con "bash -s <" i comandi docker al suo
+          # interno si mangiavano il resto dello script (il job risultava verde senza aver pubblicato niente)
           scp -i ~/.ssh/id_deploy -P "$PORT" -o BatchMode=yes rilascio/alfred.apk rilascio/version.json \
-            "$USER@$HOST:$DIR/app-android/"
-          $SSH "$USER@$HOST" "bash -s -- '$CODE' '$DIR'" < alfred-backend/deploy/publish_apk.sh
+            alfred-backend/deploy/publish_apk.sh "$USER@$HOST:$DIR/app-android/"
+          $SSH "$USER@$HOST" "bash '$DIR/app-android/publish_apk.sh' '$CODE' '$DIR' < /dev/null"
           echo "### App Android 1.0.$CODE pubblicata: i telefoni si aggiornano da soli" >> "$GITHUB_STEP_SUMMARY"
