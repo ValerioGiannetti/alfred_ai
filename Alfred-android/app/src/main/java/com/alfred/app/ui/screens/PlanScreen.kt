@@ -484,6 +484,10 @@ fun PlanScreen(vm: MainViewModel, domain: String, padding: PaddingValues) {
             analysis = food,
             todayMeals = if (isToday) todayMeals else emptyList(),
             onRetry = { vm.analyzeFoodText(text, mealHint.takeIf { isToday }) },
+            // scritto a mano: la correzione sostituisce la descrizione
+            onCorrect = { fix -> manual = fix to date; vm.analyzeFoodText(fix, mealHint.takeIf { isToday }) },
+            onLookup = { q -> vm.lookupFoodItem(q) },
+            onCorrection = { wrong, right -> vm.sendFoodCorrection(wrong, right) },
             onSave = { title, items, kcal, plannedIndex ->
                 vm.logMealOn(title, items, kcal, plannedIndex, date)
                 manual = null
@@ -498,6 +502,9 @@ fun PlanScreen(vm: MainViewModel, domain: String, padding: PaddingValues) {
             analysis = food,
             todayMeals = todayMeals,
             onRetry = { vm.analyzeFood(cap.jpeg, mealHint, null, cap.labels) },
+            onCorrect = { fix -> vm.analyzeFood(cap.jpeg, mealHint, null, cap.labels, correction = fix) },
+            onLookup = { q -> vm.lookupFoodItem(q) },
+            onCorrection = { wrong, right -> vm.sendFoodCorrection(wrong, right) },
             onSave = { title, items, kcal, plannedIndex ->
                 vm.logMeal(title, items, kcal, plannedIndex, cap.jpeg)
                 capture = null

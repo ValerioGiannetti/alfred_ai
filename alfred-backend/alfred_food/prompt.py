@@ -20,7 +20,9 @@ Regole:
 
 
 def user_prompt(detected: list[dict] | None, meal_hint: str | None, planned_kcal: int | None,
-                description: str | None = None) -> str:
+                description: str | None = None, hints: str | None = None) -> str:
+    """`hints`: correzione dell'utente sulla foto («è una carbonara») e/o correzioni passate (alfred_food/
+    corrections.py). La correzione ha la precedenza su ciò che sembra nella foto."""
     if description:
         parts = [
             "Il pasto NON è in foto: l'utente lo descrive a parole così: «" + description.strip() + "».",
@@ -30,6 +32,8 @@ def user_prompt(detected: list[dict] | None, meal_hint: str | None, planned_kcal
         ]
     else:
         parts = ["Analizza il pasto nella foto."]
+    if hints:
+        parts.append(hints.strip())
     if detected:
         labels = ", ".join(f"{d.get('name')} ({round(float(d.get('confidence', 0)) * 100)}%)" for d in detected[:5])
         parts.append(

@@ -31,6 +31,8 @@ object MsgType {
     const val DEVICE_REGISTER = "device.register"
     const val PLAN_PROGRESS = "plan.progress"
     const val FOOD_ANALYZE = "food.analyze"
+    /** Correzione al riconoscimento: {wrong, right} (il server la ricorda per le foto successive). */
+    const val FOOD_CORRECTION = "food.correction"
     const val MEAL_LOG = "meal.log"
     const val MEAL_ADD = "meal.add"
     const val BODY_REQUEST = "body.request"
@@ -475,6 +477,10 @@ data class FoodItem(
     /** 0..1 */
     val confidence: Float? = null,
 )
+
+/** Client → server: «riso» era in realtà «risotto ai funghi». */
+@Serializable
+data class FoodCorrection(val wrong: String, val right: String)
 
 /** Server → client. */
 @Serializable

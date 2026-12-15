@@ -34,6 +34,19 @@ class FoodAnalyzer:
         else:
             image_b64, mime = self._validate(payload)
             extra = {}
+            if text:   # foto + «non è giusto, è…»: la correzione dell'utente guida la nuova analisi
+                if len(text) > 500:
+                    raise FoodInputError("Descrizione troppo lunga")
+                extra["hints"] = ("L'UTENTE CORREGGE: nella foto c'è «" + text + "». Questa indicazione ha la precedenza "
+                                  "su ciò che sembra: usa la foto solo per stimare le quantità.")
+        learned = payload.get("learned")
+        if isinstance(learned, list) and learned:
+            lines = [f"«{c.get('wrong')}» era in realtà «{c.get('right')}»" for c in learned[:15]
+                     if isinstance(c, dict) and c.get("wrong") and c.get("right")]
+            if lines:
+                note = ("Correzioni fatte da questo utente in passato (tienine conto se il piatto è simile): "
+                        + "; ".join(lines) + ".")
+                extra["hints"] = (extra.get("hints", "") + "\n" + note).strip()
         vr = await self.vision.analyze(
             image_b64, mime,
             detected=payload.get("detected") or None,

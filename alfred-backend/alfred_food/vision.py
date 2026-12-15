@@ -28,6 +28,7 @@ class VisionModel(Protocol):
     async def analyze(
         self, image_b64: str, mime: str, detected: list[dict] | None,
         meal_hint: str | None, planned_kcal: int | None, description: str | None = None,
+        hints: str | None = None,
     ) -> VisionResult: ...
 
 
@@ -76,11 +77,12 @@ class AnthropicVision:
         self.client = client
         self.cfg = cfg
 
-    async def analyze(self, image_b64, mime, detected, meal_hint, planned_kcal, description=None) -> VisionResult:
+    async def analyze(self, image_b64, mime, detected, meal_hint, planned_kcal, description=None,
+                      hints=None) -> VisionResult:
         content: list[dict] = []
         if image_b64:
             content.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": image_b64}})
-        content.append({"type": "text", "text": user_prompt(detected, meal_hint, planned_kcal, description)})
+        content.append({"type": "text", "text": user_prompt(detected, meal_hint, planned_kcal, description, hints)})
         try:
             resp = await self.client.messages.create(
                 model=self.cfg.anthropic_model,
@@ -119,8 +121,8 @@ class OpenAIVision:
         self.label = label
 
     def _messages(self, image_b64, mime, detected, meal_hint, planned_kcal, json_hint: bool,
-                  description: str | None = None) -> list[dict]:
-        text = user_prompt(detected, meal_hint, planned_kcal, description)
+                  description: str | None = None, hints: str | None = None) -> list[dict]:
+        text = user_prompt(detected, meal_hint, planned_kcal, description, hints)
         if json_hint:  # json_object richiede la parola JSON e lo schema nel prompt
             text += "\n\nRispondi SOLO con un oggetto JSON conforme a questo schema:\n" + json.dumps(VISION_SCHEMA)
         content: list[dict] = [{"type": "text", "text": text}]
@@ -138,18 +140,19 @@ class OpenAIVision:
         resp = await self.client.chat.completions.create(**kwargs)
         return json.loads(resp.choices[0].message.content or "{}")
 
-    async def analyze(self, image_b64, mime, detected, meal_hint, planned_kcal, description=None) -> VisionResult:
+    async def analyze(self, image_b64, mime, detected, meal_hint, planned_kcal, description=None,
+                      hints=None) -> VisionResult:
         schema_fmt = {"type": "json_schema",
                       "json_schema": {"name": "meal", "schema": VISION_SCHEMA, "strict": self.strict}}
         try:
             try:
-                data = await self._call(self._messages(image_b64, mime, detected, meal_hint, planned_kcal, False, description), schema_fmt)
+                data = await self._call(self._messages(image_b64, mime, detected, meal_hint, planned_kcal, False, description, hints), schema_fmt)
             except Exception as e:
                 # alcuni modelli non supportano json_schema: riprova in JSON mode con lo schema nel prompt
                 if self.strict or "response_format" not in str(e) and "json_schema" not in str(e):
                     raise
                 log.info("%s: json_schema non supportato, ripiego su json_object", self.label)
-                data = await self._call(self._messages(image_b64, mime, detected, meal_hint, planned_kcal, True, description),
+                data = await self._call(self._messages(image_b64, mime, detected, meal_hint, planned_kcal, True, description, hints),
                                         {"type": "json_object"})
             return parse_vision_output(data, self.cfg.max_items)
         except json.JSONDecodeError as e:
@@ -199,9 +202,10 @@ class FallbackVision:
         self.fallback = fallback
         self.min_confidence = min_confidence
 
-    async def analyze(self, image_b64, mime, detected, meal_hint, planned_kcal, description=None) -> VisionResult:
+    async def analyze(self, image_b64, mime, detected, meal_hint, planned_kcal, description=None,
+                      hints=None) -> VisionResult:
         args = (image_b64, mime, detected, meal_hint, planned_kcal)
-        kw = {"description": description} if description else {}
+        kw = {k: v for k, v in (("description", description), ("hints", hints)) if v}
         try:
             first = await self.primary.analyze(*args, **kw)
         except VisionError as e:

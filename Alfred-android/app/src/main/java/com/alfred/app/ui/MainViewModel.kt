@@ -243,8 +243,10 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun confirmPlan(domain: String) = repo.confirmPlan(domain)
     fun rejectPlan(domain: String) = repo.rejectPlan(domain)
     fun toggleDone(domain: String, date: java.time.LocalDate, index: Int) = c.progress.toggle(domain, date, index)
-    fun analyzeFood(jpeg: ByteArray, mealHint: String?, plannedKcal: Int?, detected: List<com.alfred.app.net.DetectedLabel>) =
-        repo.analyzeFood(jpeg, mealHint, plannedKcal, detected)
+    fun analyzeFood(jpeg: ByteArray, mealHint: String?, plannedKcal: Int?, detected: List<com.alfred.app.net.DetectedLabel>,
+                    correction: String? = null) = repo.analyzeFood(jpeg, mealHint, plannedKcal, detected, correction)
+    suspend fun lookupFoodItem(text: String) = repo.lookupFoodItem(text)
+    fun sendFoodCorrection(wrong: String, right: String) = repo.sendFoodCorrection(wrong, right)
     fun resetFood() = repo.resetFood()
     fun analyzeFoodText(text: String, mealHint: String?) = repo.analyzeFoodText(text, mealHint)
     fun logMealOn(title: String, items: List<com.alfred.app.net.FoodItem>, kcal: Int, plannedIndex: Int?,
