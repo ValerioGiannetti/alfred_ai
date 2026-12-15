@@ -70,6 +70,8 @@ data class AppSettings(
     val shareHealth: Boolean = false,
     /** Rubrica per Alfred: ricerca di un contatto su richiesta e compleanni (contacts/PhoneContacts.kt). */
     val shareContacts: Boolean = false,
+    /** «Silenzioso durante gli impegni» (device/DndControl.kt): il server manda le finestre dell'agenda. */
+    val dndMeetings: Boolean = false,
     /** Minuti di anticipo del promemoria rispetto all'orario dell'attività. */
     val reminderLeadMinutes: Int = 10,
     /** Peso corporeo (kg) per il calcolo delle calorie bruciate. */
@@ -135,6 +137,7 @@ class SettingsRepository(private val context: Context) {
         val PROACTIVE = booleanPreferencesKey("proactive")
         val SHARE_HEALTH = booleanPreferencesKey("share_health")
         val SHARE_CONTACTS = booleanPreferencesKey("share_contacts")
+        val DND_MEETINGS = booleanPreferencesKey("dnd_meetings")
         val WEIGHT = floatPreferencesKey("body_weight_kg")
         val CITY = stringPreferencesKey("concierge_city")
         val USE_LOCATION = booleanPreferencesKey("concierge_use_location")
@@ -181,6 +184,7 @@ class SettingsRepository(private val context: Context) {
             proactive = p[Keys.PROACTIVE] ?: true,
             shareHealth = p[Keys.SHARE_HEALTH] ?: false,
             shareContacts = p[Keys.SHARE_CONTACTS] ?: false,
+            dndMeetings = p[Keys.DND_MEETINGS] ?: false,
             bodyWeightKg = p[Keys.WEIGHT],
             conciergeCity = p[Keys.CITY] ?: "Roma",
             conciergeUseLocation = p[Keys.USE_LOCATION] ?: true,
@@ -256,6 +260,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setProactive(enabled: Boolean) = context.dataStore.edit { it[Keys.PROACTIVE] = enabled }
     suspend fun setShareHealth(enabled: Boolean) = context.dataStore.edit { it[Keys.SHARE_HEALTH] = enabled }
     suspend fun setShareContacts(enabled: Boolean) = context.dataStore.edit { it[Keys.SHARE_CONTACTS] = enabled }
+    suspend fun setDndMeetings(enabled: Boolean) = context.dataStore.edit { it[Keys.DND_MEETINGS] = enabled }
 
     suspend fun setBodyWeight(kg: Float?) = context.dataStore.edit {
         if (kg == null) it.remove(Keys.WEIGHT) else it[Keys.WEIGHT] = kg.coerceIn(30f, 250f)

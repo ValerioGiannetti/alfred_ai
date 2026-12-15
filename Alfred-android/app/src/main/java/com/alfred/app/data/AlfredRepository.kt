@@ -782,6 +782,18 @@ class AlfredRepository(
     }
     private var pendingHealthClear = false
 
+    // ---------- comandi dal server: sveglie, timer, «Non disturbare» (device/DeviceCommands.kt) ----------
+
+    private fun answerDeviceCommand(c: com.alfred.app.net.DeviceCommand) = scope.launch(Dispatchers.IO) {
+        val res = com.alfred.app.device.DeviceCommands.handle(appContext, c.reqId, c.cmd, c.args)
+        socket.send(Envelope.of(MsgType.DEVICE_RESULT, res))
+    }
+
+    /** «Silenzioso durante gli impegni»: il server deve saperlo per mandare le finestre dell'agenda. */
+    fun sendDeviceSettings(dndMeetings: Boolean) {
+        socket.send(Envelope.of(MsgType.DEVICE_SETTINGS, com.alfred.app.net.DeviceSettings(dndMeetings)))
+    }
+
     // ---------- rubrica: ricerca su richiesta del server e compleanni ----------
 
     private var lastContactsSync = 0L
@@ -1028,6 +1040,7 @@ class AlfredRepository(
             pendingContactsClear = false
         }
         syncContacts()
+        scope.launch { sendDeviceSettings(settingsRepo.settings.first().dndMeetings) }
     }
 
     private fun setStatus(id: String, status: MsgStatus) = _messages.update { list ->
@@ -1092,6 +1105,10 @@ class AlfredRepository(
                 val visible = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
                     .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                 if (!visible) Notifications.push(appContext, it.title, it.summary + " — apri Alfred per confermare", "chat")
+            }
+
+            MsgType.DEVICE_COMMAND -> env.decodePayload<com.alfred.app.net.DeviceCommand>()?.let {
+                answerDeviceCommand(it)
             }
 
             MsgType.CONTACTS_LOOKUP -> env.decodePayload<com.alfred.app.net.ContactsLookup>()?.let {

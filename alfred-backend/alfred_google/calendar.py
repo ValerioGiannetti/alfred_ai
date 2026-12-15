@@ -35,6 +35,8 @@ def compact_event(ev: dict, tz: ZoneInfo) -> dict[str, Any]:
             out[k_dst] = ev[k_src]
     if ev.get("attendees"):
         out["attendees"] = len(ev["attendees"])
+    if ev.get("transparency") == "transparent":   # segnato «libero» in Google Calendar
+        out["free"] = True
     if ev.get("description"):
         out["description"] = ev["description"][:300]
     return out

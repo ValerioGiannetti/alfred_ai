@@ -251,6 +251,13 @@ async def build_services():
                             contacts=contacts)
         contacts.hub = svc.hub
         svc.drive_docs = drive_docs
+        # comandi al telefono: sveglie, timer, «Non disturbare» e silenzioso negli impegni (device_control.py)
+        from alfred_agents import device_control as device_mod
+        svc.device_control = device_mod.DeviceControl(svc.hub, store, fcm=fcm, google=google if gcfg.enabled else None,
+                                                      default_tz=settings.timezone)
+        device_mod.configure(svc.device_control)
+        svc.device_control.start()
+        stack.push_async_callback(svc.device_control.stop)
         # Alfred può ingaggiare un esperto saltato dal router: lavora in background e risponde in chat
         from alfred_agents import delegate as delegate_mod
         delegate_mod.configure(svc.delegate, {n: sk.label for n, sk in registry.experts.items()})
@@ -552,6 +559,23 @@ def create_app(services=build_services) -> FastAPI:
             log.warning("Voce del server non riuscita: %s", e)
             raise HTTPException(status_code=502, detail="voce non disponibile") from None
         return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.post("/device/event")
+    async def device_event(request: Request, authorization: str | None = Header(default=None)):
+        """Messaggi del telefono quando l'app non è collegata (svegliata da una notifica Firebase): stesso formato
+        del WebSocket, {type, payload}. Per ora: esito dei comandi (device.result) e impostazioni."""
+        user = app.state.auth.authenticate(authorization)
+        if user is None:
+            raise HTTPException(status_code=401)
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(status_code=400) from None
+        t, payload = (body or {}).get("type"), (body or {}).get("payload")
+        if t not in (P.DEVICE_RESULT, P.DEVICE_SETTINGS) or not isinstance(payload, dict):
+            raise HTTPException(status_code=400)
+        await app.state.alfred.on_device(user.id, t, payload)
+        return {"ok": True}
 
     @app.get("/health")
     async def health():

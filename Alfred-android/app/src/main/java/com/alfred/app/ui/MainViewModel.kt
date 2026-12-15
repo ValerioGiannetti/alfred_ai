@@ -45,6 +45,12 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     val kcalAlerts = c.progress.kcalAlerts
     fun setProactive(enabled: Boolean) = viewModelScope.launch { c.settings.setProactive(enabled) }
     /** Accesa dopo i permessi di Health Connect; spenta → il server cancella i riepiloghi. */
+    fun setDndMeetings(enabled: Boolean) = viewModelScope.launch {
+        c.settings.setDndMeetings(enabled)
+        repo.sendDeviceSettings(enabled)
+        if (!enabled) com.alfred.app.device.DndControl.applyPlan(c.context, emptyList())   // via il piano subito
+    }
+
     fun setShareContacts(enabled: Boolean) = viewModelScope.launch {
         c.settings.setShareContacts(enabled)
         if (enabled) repo.syncContacts(force = true) else repo.clearContacts()

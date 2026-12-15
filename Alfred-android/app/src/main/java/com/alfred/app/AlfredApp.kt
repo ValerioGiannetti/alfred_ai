@@ -49,6 +49,7 @@ class AlfredApp : Application() {
 /** Dependency container minimale (niente Hilt per tenere il progetto leggero). */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
+    val context: Context get() = appContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = SettingsRepository(appContext)
     val socket = AlfredSocket()

@@ -131,6 +131,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 |---|---|---|
 | 34 | `svc = AlfredService(settings, store, memory, registry, brain, graph, …)` | **`service.py · AlfredService`**: il centro di tutto. Contiene `self.hub` (connessioni aperte), `self.user_locks` (un turno alla volta per utente), `self.seen` (messaggi già elaborati), `self.overview` (quadro della giornata) |
 | 35 | `contacts.hub = svc.hub`, `svc.drive_docs = drive_docs` | la rubrica deve poter scrivere al telefono; la sessione legge la Biblioteca appena l'utente ricollega Google (`on_google_connected`) |
+| 35b | `svc.device_control = DeviceControl(svc.hub, store, fcm, google)` + `start()` | `device_control.py`: comandi al telefono (sveglie, timer, «Non disturbare») via WebSocket o Firebase, e il ciclo del silenzioso negli impegni ([SVEGLIE_E_SILENZIOSO.md](SVEGLIE_E_SILENZIOSO.md)) |
 | 36 | `delegate_mod.configure(svc.delegate, …)` | il tool `ingaggia_esperto` chiamerà `svc.delegate` (sezione 8) |
 | 37 | `research_mod.configure(ResearchRunner(…))` | ricerche approfondite in background |
 | 38 | `usage_mod.METER.setup(store.db)` | contatore di token e costi |
@@ -163,7 +164,7 @@ App Android/desktop ──wss──► rest_new.py · ws_agent(websocket)
    3. User None → close(code=4401)                                 (l'app smette di ritentare)
    4. conn = Connection(websocket.send_text, user, deviceId)
    5. svc.hub.add(conn)          → consegna la coda dei messaggi rimasti indietro
-   6. svc.on_connect(conn)       → manda lo stato di Google
+   6. svc.on_connect(conn)       → manda lo stato di Google; al telefono anche il piano del silenzioso negli impegni
    7. while True: svc.handle_raw(conn, testo ricevuto)             (sezione 4)
    8. alla disconnessione: svc.hub.remove(conn)
 ```
@@ -209,6 +210,7 @@ Le voci principali:
 | `study.*`, `projects.*`, `documents.*`, `trip.*` | `on_study`, `on_projects`, … | schermate dell'app |
 | `goals.*`, `autonomy.*` | `on_goals`, `on_autonomy` | obiettivi, autorizzazioni, regole |
 | `health.sync`, `contacts.*` | `on_health`, `on_contacts` | dati dal telefono |
+| `device.result`, `device.settings` | `on_device` | esito di un comando al telefono (sveglia, timer, «Non disturbare»), impostazioni del telefono |
 | `device.register` | `store.register_device` | token FCM per le push |
 | `chat.history` | `on_chat_history` | cronologia all'apertura dell'app |
 | `food.analyze`, `bodyscan.*` | `on_food`, `on_bodyscan` | foto e scansione del corpo |
@@ -387,6 +389,14 @@ async def container_watch(container: str, watch: bool) -> str:
 - **Gli effetti per l'app.** Il tool li mette nel `Turn`, per esempio `t.proposals.append(...)`, e **non li manda
   da sé**.
 
+Alcuni tool agiscono sul **telefono**, per esempio `device_control.py · imposta_sveglia`:
+1. preparano il comando (`alarm.set`, ora, giorni);
+2. `DeviceControl.send` lo manda sul WebSocket e aspetta `device.result`, oppure lo manda con Firebase se l'app è
+   chiusa;
+3. il tool dice «fatto» solo con la conferma del telefono.
+
+Se il turno nasce da una regola o da un obiettivo, il comando passa prima dalla card di conferma.
+
 Alcuni tool chiamano a loro volta un modello, quando il lavoro è troppo grande per un solo passaggio. Per esempio
 `drive_docs.py · analizza_documento`:
 1. trova il file su Drive (`DriveDocs.find`);
@@ -544,6 +554,7 @@ dentro un `asyncio.Task`.
 | Server | `devops.py · DevOps._loop → check` | 5 min | `self_heal` riavvia i container caduti e libera il disco; `problems()` cerca i problemi nuovi o risolti | `notify` = `_alarm` (push + chat agli admin) |
 | Posta | `mail_habits.py · MailHabits` | 15 min | novità di Gmail; per ogni mail nuova chiama `on_new` = `_on_new_mail` | `svc.mail_alert` (avviso se importante), `triggers.emit("email.received")`, `goal_runner.on_email` |
 | Biblioteca su Drive | `drive_docs.py · DriveDocs.tick → sync_user` | 3 h (`DRIVE_DOCS_INTERVAL_H`) | per chi ha dato la lettura di Drive: legge i file nuovi o cambiati in Alfred/Biblioteca, li indicizza (Qdrant `user_library`) e toglie quelli spariti | niente messaggi: poi gli esperti li trovano con `cerca_nei_miei_documenti` |
+| Silenzioso negli impegni | `device_control.py · DeviceControl.tick → push_dnd_plan` | 15 min | per chi l'ha acceso: impegni di oggi e domani da Google Calendar → al telefono solo se cambiati | `device.command dnd.plan` (WebSocket o Firebase) |
 | Regole | `triggers.py · Triggers.tick / emit` | 60 s + eventi | «quando… allora…»: orari, mail, dispensa, problemi del server | `svc.run_trigger` → turno in background |
 | Obiettivi | `goals.py · GoalRunner.tick` | 5 min | passi degli obiettivi da eseguire | `svc.run_goal_step` → chat + notifica |
 | Backup | `backup.py · Backup` | 03:30 | backup cifrato, copia su Drive, prova di ripristino la domenica | registro dell'autonomia, avvisi agli admin |
@@ -576,6 +587,7 @@ Sono in `create_app`. Tutti, tranne `/health` e `/oauth/...`, chiedono `Authoriz
 | `GET /app/android/latest.json`, `/app/android/alfred.apk` | aggiornamento automatico dell'app |
 | `GET /files/cad/…`, `/files/pcb/…`, `/files/study/…`, `/files/body/…` | file generati: modelli 3D, schede PCB, PDF di studio, scansioni |
 | `GET /usage` | consumi AI |
+| `POST /device/event` | il telefono con l'app chiusa (svegliata da Firebase) manda l'esito di un comando o le impostazioni → `svc.on_device` |
 | `WS /ws/agent` | la chat e tutto il resto (sezione 3) |
 
 ---

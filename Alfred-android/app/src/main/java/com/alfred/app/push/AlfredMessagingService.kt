@@ -52,6 +52,19 @@ class AlfredMessagingService : FirebaseMessagingService() {
             "chat" -> Notifications.push(this, data["title"] ?: "Alfred", data["body"], "chat")
             // versione nuova dell'app: push di soli dati, l'app si aggiorna da sola (AppUpdater)
             "app.update" -> container.updater.onAnnounced()
+            // comando dal server con l'app chiusa (sveglia, timer, «Non disturbare»): esegue e manda l'esito
+            "device.command" -> {
+                val reqId = data["reqId"] ?: return
+                val args = runCatching {
+                    AlfredJson.parseToJsonElement(data["args"] ?: "{}") as kotlinx.serialization.json.JsonObject
+                }.getOrElse { kotlinx.serialization.json.JsonObject(emptyMap()) }
+                val res = com.alfred.app.device.DeviceCommands.handle(this, reqId, data["cmd"] ?: "", args)
+                kotlinx.coroutines.runBlocking {
+                    kotlinx.coroutines.withTimeoutOrNull(15_000) {
+                        com.alfred.app.device.DeviceCommands.postResult(this@AlfredMessagingService, res)
+                    }
+                }
+            }
             else -> message.notification?.let {
                 Notifications.push(this, it.title ?: "Alfred", it.body, Notifications.routeFor(data["domain"]))
             }

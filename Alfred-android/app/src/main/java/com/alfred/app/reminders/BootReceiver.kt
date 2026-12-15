@@ -17,7 +17,11 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
-            -> ReminderScheduler(context).restoreStored()
+            -> {
+                ReminderScheduler(context).restoreStored()
+                com.alfred.app.device.AlfredAlarms.restore(context)     // sveglie e timer di Alfred
+                com.alfred.app.device.DndControl.restore(context)       // silenzioso negli impegni
+            }
         }
         // dopo un aggiornamento Android chiude l'app e, da Android 14, non lascia ripartire il microfono da solo:
         // una notifica che al tocco apre Alfred, e l'ascolto riparte (AlfredRoot avvia il servizio all'apertura)

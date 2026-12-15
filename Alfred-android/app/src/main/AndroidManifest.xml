@@ -21,6 +21,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- rubrica per Alfred (contacts/PhoneContacts.kt): solo se l'utente la accende in Impostazioni -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- sveglie, timer e «Non disturbare» (device/): a schermo intero quando suona, silenzioso negli impegni -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Promemoria dei piani all'orario esatto (concesso dall'utente su Android 12+) -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -114,6 +117,9 @@
             android:exported="false" />
         <receiver
             android:name=".reminders.ReminderActionReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".device.DeviceReceiver"
             android:exported="false" />
         <receiver
             android:name=".reminders.BootReceiver"
