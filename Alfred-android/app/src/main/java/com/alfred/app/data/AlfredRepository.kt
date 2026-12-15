@@ -53,6 +53,8 @@ data class ChatMessage(
     val text: String,
     val fromMe: Boolean,
     val ts: Long,
+    /** Foto mandata da me (solo in questa sessione: il server tiene la descrizione, non la foto). */
+    val image: ByteArray? = null,
     val status: MsgStatus = MsgStatus.SENT,
     val agent: String? = null,
     val source: String = "text",
@@ -255,16 +257,18 @@ class AlfredRepository(
     /** Giudizi inviati e non ancora confermati: la cronologia ripresa dal server non li deve sovrascrivere. */
     private val pendingRatings = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    fun sendChat(text: String, source: String = "text"): String {
+    fun sendChat(text: String, source: String = "text", image: ByteArray? = null): String {
         val clean = text.trim()
         val id = UUID.randomUUID().toString()
-        if (clean.isEmpty()) return id
+        if (clean.isEmpty() && image == null) return id
         if (source == "voice") voiceIds += id
         _messages.update {
-            it + ChatMessage(id, clean, fromMe = true, ts = System.currentTimeMillis(),
+            it + ChatMessage(id, clean, fromMe = true, ts = System.currentTimeMillis(), image = image,
                 status = MsgStatus.PENDING, source = source)
         }
-        val sent = socket.send(Envelope.of(MsgType.CHAT_MESSAGE, ChatPayload(clean, source), id))
+        val payload = ChatPayload(clean, image = image?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) },
+            mime = image?.let { "image/jpeg" }, source = source)
+        val sent = socket.send(Envelope.of(MsgType.CHAT_MESSAGE, payload, id))
         if (sent) setStatus(id, MsgStatus.SENT)
         return id
     }

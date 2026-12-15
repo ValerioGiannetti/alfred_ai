@@ -23,6 +23,7 @@ openai>=1.50
 
 # testo degli allegati email (PDF) e dei PDF del corpus degli esperti
 pypdf>=4.2
+pypdfium2>=4.30   # PDF scansionati: pagine in immagine per la lettura (photo.py)
 # PDF generati: scheda di stampa dell'Officina, dispensa del corso e schede di esercizi dello Studio
 reportlab>=4.0
 
