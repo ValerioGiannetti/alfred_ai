@@ -72,7 +72,7 @@ def test_update_e_conversione():
 # --------------------------------------------------------------------------- skill
 def test_skill_registry():
     reg = SkillRegistry(ROOT / "skills")
-    assert set(reg.experts) == {"nutritionist", "personal_trainer", "concierge", "agenda", "comunicazioni", "briefing", "spesa", "casa", "finanze", "viaggi", "cuoco", "istruzione", "pratiche", "devops", "officina", "meccanica", "elettrica", "informatica", "biochimica"}
+    assert set(reg.experts) == {"nutritionist", "personal_trainer", "concierge", "agenda", "comunicazioni", "briefing", "spesa", "casa", "finanze", "viaggi", "cuoco", "istruzione", "pratiche", "devops", "officina", "meccanica", "elettrica", "informatica", "biochimica", "business"}
     assert reg.skills["nutritionist"].domain == "nutrition"
     assert "Linee guida nutrizionali" in reg.skills["nutritionist"].prompt  # references piccole incluse
     assert "[cite" not in reg.skills["nutritionist"].prompt
@@ -162,7 +162,7 @@ async def test_groqbrain_esperto_poi_formatter_strict(monkeypatch):
     brain = GroqBrain(Settings(), reg, tools)  # verifica che i parametri di ChatGroq siano validi
     assert brain.worker.reasoning_format == "parsed" and brain.fast.reasoning_effort == "none"
     assert brain.formatter.strict is True and brain.formatter.llm.max_tokens >= 14000
-    assert set(brain.agents) == {"nutritionist", "personal_trainer", "concierge", "agenda", "comunicazioni", "briefing", "spesa", "casa", "finanze", "viaggi", "cuoco", "istruzione", "pratiche", "devops", "officina", "meccanica", "elettrica", "informatica", "biochimica"}
+    assert set(brain.agents) == {"nutritionist", "personal_trainer", "concierge", "agenda", "comunicazioni", "briefing", "spesa", "casa", "finanze", "viaggi", "cuoco", "istruzione", "pratiche", "devops", "officina", "meccanica", "elettrica", "informatica", "biochimica", "business"}
 
     agent_model = ScriptedModel(script=[
         AIMessage(content="", tool_calls=[{"name": "calculate_daily_macros", "args": {"goal": "dimagrimento"},

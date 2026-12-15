@@ -32,6 +32,11 @@ def _rx(*parts: str) -> re.Pattern:
 
 # --------------------------------------------------------------------------- la tabella
 CUES: dict[str, re.Pattern] = {
+    "business": _rx(r"start-?up", r"business plan", r"piano d'impresa", r"modello di business", r"business model",
+                    r"idea di business", r"idea imprenditorial\w*", r"analisi di mercato", r"ricerca di mercato",
+                    r"(?:aprire|avviare|lanciare|fondare|mettere su) (?:un|una|la mia|il mio) (?:attività|azienda|"
+                    r"impresa|società|negozio|startup|e-?commerce|business)", r"concorrent\w*", r"\bmvp\b",
+                    r"investitor\w*", r"pitch", r"punto di pareggio", r"break-?even"),
     "agenda": _rx(r"appuntament\w*", r"calendari\w*", r"in agenda", r"l'agenda", r"riunion\w*",
                   r"quando sono liber[oa]", r"(?:sono|è) liber[oa] (?:domani|oggi|stasera|lunedì|martedì|mercoledì|"
                   r"giovedì|venerdì|sabato|domenica)", r"fissa(?:mi|re)? (?:un|il|la|lo|l')\s?(?:appuntament\w*|"

@@ -328,7 +328,8 @@ Chiamato dal nodo `route`. Usa più reti una dopo l'altra:
    chiamare il modello.
 2. **`_route_inner`.**
    - Se c'è il **router locale** (`router_model.py · LocalRouter.predict`), attivo e sicuro, decide lui.
-   - Altrimenti decide **`_route_llm`**. Il modello veloce riceve il prompt di Alfred, il catalogo degli
+   - Altrimenti decide **`_route_llm`**. Gli esperti oggi sono 20, uno per cartella in `skills/`: tra gli ultimi
+     arrivati c'è `business`. Il modello veloce riceve il prompt di Alfred, il catalogo degli
      esperti (`registry.catalog()`, costruito dalle `description` degli `SKILL.md`) e gli ultimi 8 messaggi, e
      restituisce un `Route` con al massimo 3 `Assignment(expert, task)`.
    - Se la risposta è vuota per una richiesta vera, chiede un **secondo parere**.
@@ -600,6 +601,10 @@ Sono in `create_app`. Tutti, tranne `/health` e `/oauth/...`, chiedono `Authoriz
 2. Dagli i suoi tool in `tools.py · build_tools`, aggiungendo `"<nome>": [...]` al dizionario.
 3. Aggiungi le parole chiave in `routing_cues.py · CUES` e qualche frase di esempio in
    `data/router_seed.jsonl`.
+4. Aggiungilo agli **esempi per esperto** in `skills/alfred/SKILL.md` (un test controlla che ci siano tutti) e
+   ai casi di `scripts/router_cases.py`.
+5. Se fa conti, mettili in un tool scritto in codice: il modello non li stima a mente. Un esempio è
+   `business.py · conti_startup` ([ESPERTO_BUSINESS.md](ESPERTO_BUSINESS.md)).
 
 **Un tool nuovo**
 1. Scrivi una funzione `@tool` con uno schema Pydantic e una docstring chiara.
