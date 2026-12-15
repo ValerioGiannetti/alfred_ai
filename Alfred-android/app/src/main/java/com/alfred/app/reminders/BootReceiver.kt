@@ -21,6 +21,7 @@ class BootReceiver : BroadcastReceiver() {
                 ReminderScheduler(context).restoreStored()
                 com.alfred.app.device.AlfredAlarms.restore(context)     // sveglie e timer di Alfred
                 com.alfred.app.device.DndControl.restore(context)       // silenzioso negli impegni
+                com.alfred.app.places.PlaceFences.restore(context)      // luoghi da seguire
             }
         }
         // dopo un aggiornamento Android chiude l'app e, da Android 14, non lascia ripartire il microfono da solo:

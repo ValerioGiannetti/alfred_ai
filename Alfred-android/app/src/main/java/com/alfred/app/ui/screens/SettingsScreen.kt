@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Cloud
@@ -121,6 +122,7 @@ fun SettingsScreen(vm: MainViewModel, padding: PaddingValues) {
         HealthSection(settings, vm)
         ContactsSection(settings, vm)
         DeviceSection(settings, vm)
+        PlacesSection()
         ProfileSection(settings, vm)
         VoiceSection(settings, listen, vm)
         AlfredVoiceSection(settings, vm)
@@ -784,6 +786,60 @@ private fun DeviceSection(settings: AppSettings, vm: MainViewModel) {
             ok = dndOk, title = "Accesso «Non disturbare»", okText = "Concesso", action = if (dndOk) null else "Concedi",
             koText = "Serve per «non disturbarmi» e per il silenzioso negli impegni",
         ) { open(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Luoghi: quelli che Alfred segue (places/PlaceFences.kt) e i permessi della posizione
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun PlacesSection() {
+    val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val resumed by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val fences = remember(resumed) { com.alfred.app.places.PlaceFences.all(context) }
+    val fine = remember(resumed) { com.alfred.app.places.PlaceFences.fine(context) }
+    val always = remember(resumed) { com.alfred.app.places.PlaceFences.background(context) }
+    // tornando dalle impostazioni con i permessi dati: i luoghi si registrano subito
+    LaunchedEffect(resumed, fine, always) {
+        if (fine && always && fences.isNotEmpty()) com.alfred.app.places.PlaceFences.register(context)
+    }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { }
+    fun appSettings() = runCatching {
+        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", context.packageName, null)))
+    }
+
+    Section("Luoghi", Icons.Outlined.Place) {
+        Text(
+            "Di' ad Alfred «questa è casa mia», «segna questo posto come lavoro» o «la palestra è in via…». " +
+                "Saprà quando arrivi o esci: al supermercato ti manda la lista della spesa, e puoi creare regole " +
+                "come «quando arrivo a casa ricordami…». Nessuno storico degli spostamenti.",
+            style = MaterialTheme.typography.bodySmall, color = TextSecondary,
+        )
+        if (fences.isEmpty()) {
+            Text("Nessun luogo salvato", style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 6.dp))
+        }
+        fences.forEach { f ->
+            Text("• ${f.name} (${f.radius} m)", style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 2.dp))
+        }
+        PermissionRow(
+            ok = fine, title = "Posizione precisa", okText = "Concessa", action = if (fine) null else "Consenti",
+            koText = "Serve per segnare un luogo e per gli arrivi",
+        ) {
+            launcher.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+        PermissionRow(
+            ok = always, title = "Posizione «Consenti sempre»", okText = "Concessa",
+            action = if (always || !fine) null else "Impostazioni",
+            koText = "Per arrivi e partenze ad app chiusa: Autorizzazioni → Posizione → Consenti sempre",
+        ) { appSettings() }
     }
 }
 

@@ -43,6 +43,7 @@ class DayOverview:
     def __init__(self, builder, ttl_s: float = 600, health=None, projects=None, contacts=None):
         self.b = builder
         self.contacts = contacts     # compleanni dalla rubrica del telefono (contacts.py)
+        self.places = None           # dove sei adesso (places.py), collegato in rest_new
         self.health = health
         self.projects = projects
         self.ttl_s = ttl_s
@@ -77,6 +78,7 @@ class DayOverview:
             "health": self.health.overview(user_id, today) if self.health is not None else none(),
             "projects": self.projects.overview(user_id) if self.projects is not None else none(),
             "birthdays": self.contacts.overview(user_id, today) if self.contacts is not None else none(),
+            "place": self.places.overview(user_id) if self.places is not None else none(),
         }
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
         data: dict[str, Any] = {"now": now.strftime("%Y-%m-%d %H:%M"), "tz": tz}
@@ -168,6 +170,10 @@ def overview_text(data: dict[str, Any]) -> str:
         ht = health_text(h)
         if ht:
             lines.append(f"Salute da Health Connect (valori indicativi, non diagnosi): {ht}")
+    if isinstance(data.get("place"), dict):
+        pl = data["place"]
+        since = datetime.fromtimestamp(pl["since"] / 1000, ZoneInfo(data.get("tz") or "Europe/Rome")).strftime("%H:%M")
+        lines.append(f"Dove sei: {pl['name']} (dalle {since})")
     for b in (data.get("birthdays") or [])[:4]:
         lines.append(f"Compleanno {'oggi' if b['in_days'] == 0 else 'domani'}: {b['name']}"
                      + (f" ({b['age']} anni)" if b.get("age") else "") + " (dalla rubrica)")
