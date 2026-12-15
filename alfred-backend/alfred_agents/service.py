@@ -1279,8 +1279,18 @@ class AlfredService:
         await self.hub.broadcast(uid, P.envelope(P.GOOGLE_STATUS, await self.google.auth.status(uid)))
 
     async def on_google_connected(self, user_id: str, email: str | None, missing: list[str]) -> None:
-        """Chiamata dalla pagina di ritorno OAuth: avvisa i telefoni dell'utente."""
+        """Chiamata dalla pagina di ritorno OAuth: avvisa i telefoni dell'utente e, se ora Alfred può leggere Drive,
+        legge subito la Biblioteca (drive_docs.py) invece di aspettare il prossimo giro."""
         await self.hub.broadcast(user_id, P.envelope(P.GOOGLE_STATUS, await self.google.auth.status(user_id)))
+        docs = getattr(self, "drive_docs", None)
+        if docs is not None:
+            async def first_sync():
+                try:
+                    if await docs.can_read(user_id):
+                        await docs.sync_user(user_id)
+                except Exception:  # noqa: BLE001
+                    log.exception("Prima lettura della Biblioteca non riuscita")
+            self._spawn(first_sync())
 
     # ------------------------------------------------------------------ briefing
     async def on_briefing_config(self, conn: Connection, env: dict) -> None:

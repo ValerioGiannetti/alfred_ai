@@ -122,6 +122,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 30 | `brain = GroqBrain(settings, registry, tools)` | **`brain.py · GroqBrain.__init__`**. Crea i client Groq: `self.worker` (modello grande, per gli esperti) e `self.fast` (modello veloce, per lo smistamento). Per ogni esperto crea un agente LangChain con `create_agent(worker, tools, system_prompt=skill.prompt)`. Prepara anche `self.router` (output strutturato `Route`) e `self.learner` |
 | 31 | `brain.route_log`, `brain.local_router` | `router_model.py`: registro delle decisioni e router locale facoltativo |
 | 32 | `brain.semantic = SemanticRouter(…)` | `semantic_router.py`: ultima rete del router, per somiglianza di significato con `data/router_seed.jsonl` |
+| 32b | `drive_docs = DriveDocs(store.db, google, client=memory.client, embedder=…, llm=brain.worker, …)` | `drive_docs.py`: documenti su Google Drive (Biblioteca personale e «Da analizzare»). `setup()` crea la tabella `drive_docs` e la collection Qdrant `user_library`; `configure(...)` lo passa ai tool; `start()` avvia il ciclo (sezione 9). Si crea qui perché usa `brain.worker` per gli appunti dei documenti lunghi ([DOCUMENTI_DRIVE.md](DOCUMENTI_DRIVE.md)) |
 | 33 | `graph = build_graph(brain, registry, …, checkpointer=saver)` | **`graph.py · build_graph`**: il grafo route → expert/alfred → finish (sezione 5) |
 
 ### 2.4 La sessione e i suoi collegamenti
@@ -129,7 +130,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | # | Riga | Cosa fa |
 |---|---|---|
 | 34 | `svc = AlfredService(settings, store, memory, registry, brain, graph, …)` | **`service.py · AlfredService`**: il centro di tutto. Contiene `self.hub` (connessioni aperte), `self.user_locks` (un turno alla volta per utente), `self.seen` (messaggi già elaborati), `self.overview` (quadro della giornata) |
-| 35 | `contacts.hub = svc.hub` | la rubrica deve poter scrivere al telefono |
+| 35 | `contacts.hub = svc.hub`, `svc.drive_docs = drive_docs` | la rubrica deve poter scrivere al telefono; la sessione legge la Biblioteca appena l'utente ricollega Google (`on_google_connected`) |
 | 36 | `delegate_mod.configure(svc.delegate, …)` | il tool `ingaggia_esperto` chiamerà `svc.delegate` (sezione 8) |
 | 37 | `research_mod.configure(ResearchRunner(…))` | ricerche approfondite in background |
 | 38 | `usage_mod.METER.setup(store.db)` | contatore di token e costi |
@@ -385,6 +386,13 @@ async def container_watch(container: str, watch: bool) -> str:
 - **Gli effetti per l'app.** Il tool li mette nel `Turn`, per esempio `t.proposals.append(...)`, e **non li manda
   da sé**.
 
+Alcuni tool chiamano a loro volta un modello, quando il lavoro è troppo grande per un solo passaggio. Per esempio
+`drive_docs.py · analizza_documento`:
+1. trova il file su Drive (`DriveDocs.find`);
+2. lo legge per intero (`DriveDocs.read` → `drive.download` → `attachments.extract_text`);
+3. se è lungo, `DriveDocs.analyze` lo divide in sezioni e fa scrivere degli appunti per ciascuna a `brain.worker`;
+4. restituisce testo o appunti all'esperto (Pratiche), che scrive l'analisi.
+
 ### 5.8 La consegna: `service.py · _deliver(conn, results, turn, msg_id)`
 
 Chiamato da `on_chat`, e anche da `_run_delegated` e dai passi degli obiettivi.
@@ -534,6 +542,7 @@ dentro un `asyncio.Task`.
 | Suggerimenti | `proactive.py · ProactiveEngine.tick` | 5 min | regole senza modello (allenamento saltato, cibi in scadenza, valigia…), il **Consigliere** (`advisor.py`) sui segnali del quadro, mail senza risposta; se non scatta niente, la riflessione (`reflection.py`). Al massimo 2 al giorno, mai di notte | `deliver`: push + chat con il pulsante «sì» |
 | Server | `devops.py · DevOps._loop → check` | 5 min | `self_heal` riavvia i container caduti e libera il disco; `problems()` cerca i problemi nuovi o risolti | `notify` = `_alarm` (push + chat agli admin) |
 | Posta | `mail_habits.py · MailHabits` | 15 min | novità di Gmail; per ogni mail nuova chiama `on_new` = `_on_new_mail` | `svc.mail_alert` (avviso se importante), `triggers.emit("email.received")`, `goal_runner.on_email` |
+| Biblioteca su Drive | `drive_docs.py · DriveDocs.tick → sync_user` | 3 h (`DRIVE_DOCS_INTERVAL_H`) | per chi ha dato la lettura di Drive: legge i file nuovi o cambiati in Alfred/Biblioteca, li indicizza (Qdrant `user_library`) e toglie quelli spariti | niente messaggi: poi gli esperti li trovano con `cerca_nei_miei_documenti` |
 | Regole | `triggers.py · Triggers.tick / emit` | 60 s + eventi | «quando… allora…»: orari, mail, dispensa, problemi del server | `svc.run_trigger` → turno in background |
 | Obiettivi | `goals.py · GoalRunner.tick` | 5 min | passi degli obiettivi da eseguire | `svc.run_goal_step` → chat + notifica |
 | Backup | `backup.py · Backup` | 03:30 | backup cifrato, copia su Drive, prova di ripristino la domenica | registro dell'autonomia, avvisi agli admin |
@@ -559,7 +568,7 @@ Sono in `create_app`. Tutti, tranne `/health` e `/oauth/...`, chiedono `Authoriz
 | Endpoint | A cosa serve |
 |---|---|
 | `GET /health` | controllo di salute di Docker (`HEALTHCHECK`) |
-| `GET /oauth/google/callback` | ritorno dal consenso Google → `google_auth` salva i token |
+| `GET /oauth/google/callback` | ritorno dal consenso Google → `google_auth` salva i token → `svc.on_google_connected` (stato alle app + prima lettura della Biblioteca su Drive) |
 | `POST /voice/transcribe` | audio → testo (`voice.py`, Whisper di Groq) |
 | `GET /voice/tts/info`, `POST /voice/tts` | voce di Alfred generata sul server (`tts.py`) |
 | `GET /voice/models`, `GET /voice/models/<nome>.zip` | modelli Vosk per l'app (`voice_models.py`) |

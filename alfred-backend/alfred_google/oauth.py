@@ -34,7 +34,10 @@ CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify"   # leggere, bozze e invio (niente cancellazione definitiva)
 # solo i file creati da Alfred (la cartella dei backup cifrati), mai il resto del Drive: alfred_google/drive.py
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
-SCOPES = ["openid", "email", CALENDAR_SCOPE, GMAIL_SCOPE, DRIVE_SCOPE]
+# lettura di Drive: Alfred legge SOLO le cartelle "Alfred/Biblioteca" e "Alfred/Da analizzare" (drive_docs.py),
+# dove l'utente mette apposta i documenti da dare agli esperti. Mai il resto del Drive.
+DRIVE_READ_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+SCOPES = ["openid", "email", CALENDAR_SCOPE, GMAIL_SCOPE, DRIVE_SCOPE, DRIVE_READ_SCOPE]
 
 STATE_TTL_S = 600
 
@@ -153,7 +156,8 @@ class GoogleAuth:
             return {"configured": True, "connected": False}
         scopes = set((row[2] or "").split())
         return {"configured": True, "connected": True, "email": row[0],
-                "calendar": CALENDAR_SCOPE in scopes, "gmail": GMAIL_SCOPE in scopes}
+                "calendar": CALENDAR_SCOPE in scopes, "gmail": GMAIL_SCOPE in scopes,
+                "drive": DRIVE_READ_SCOPE in scopes}
 
     async def has_scope(self, user_id: str, scope: str) -> bool:
         row = await self._row(user_id)

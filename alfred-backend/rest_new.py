@@ -222,6 +222,23 @@ async def build_services():
                 Path(__file__).parent / "alfred_agents" / "data" / "router_seed.jsonl",
                 Path(settings.db_path).parent / "router_seed_learned.jsonl",
                 threshold=settings.router_semantic_threshold, margin=settings.router_semantic_margin)
+        # documenti dati apposta ad Alfred su Google Drive: Biblioteca personale e «Da analizzare» (drive_docs.py)
+        from alfred_agents import drive_docs as drive_docs_mod
+        drive_docs = drive_docs_mod.DriveDocs(
+            store.db, google if gcfg.enabled else None,
+            client=memory.client if getattr(memory, "enabled", False) else None,
+            embedder=getattr(memory, "embedder", None) if getattr(memory, "enabled", False) else None,
+            llm=brain.worker, users=store.user_ids,
+            interval_s=float(os.getenv("DRIVE_DOCS_INTERVAL_H", "3")) * 3600)
+        try:
+            await drive_docs.setup()
+        except Exception:  # noqa: BLE001 — senza la collection la Biblioteca non si cerca, l'analisi funziona
+            log.exception("Biblioteca su Drive: indice non disponibile")
+            drive_docs.client = None
+        drive_docs_mod.configure(drive_docs)
+        if gcfg.enabled:
+            drive_docs.start()
+            stack.push_async_callback(drive_docs.stop)
         graph = build_graph(brain, registry, settings.history_kept, checkpointer=saver,
                             expert_timeout=settings.expert_timeout)
         log.info("Alfred pronto · %s · %s", describe("esperti", settings.model), describe("router", settings.fast_model))
@@ -233,6 +250,7 @@ async def build_services():
                             cookbook=cookbook, projects=projects, health=health, traces=traces,
                             contacts=contacts)
         contacts.hub = svc.hub
+        svc.drive_docs = drive_docs
         # Alfred può ingaggiare un esperto saltato dal router: lavora in background e risponde in chat
         from alfred_agents import delegate as delegate_mod
         delegate_mod.configure(svc.delegate, {n: sk.label for n, sk in registry.experts.items()})
