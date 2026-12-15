@@ -256,6 +256,16 @@ async def build_services():
         svc.device_control = device_mod.DeviceControl(svc.hub, store, fcm=fcm, google=google if gcfg.enabled else None,
                                                       default_tz=settings.timezone)
         device_mod.configure(svc.device_control)
+        # abbonamenti e bollette: ricevute email (solo se accese) e app di finanza (subscriptions.py)
+        from alfred_agents import subscriptions as subs_mod
+        svc.subscriptions = subs_mod.Subscriptions(store.db, store, google=google if gcfg.enabled else None,
+                                                   finance=finance if finance.enabled else None,
+                                                   extractor=brain.structured(subs_mod.ReceiptBatch),
+                                                   svc=svc)
+        await svc.subscriptions.setup()
+        subs_mod.configure(svc.subscriptions)
+        svc.subscriptions.start()
+        stack.push_async_callback(svc.subscriptions.stop)
         # correzioni al riconoscimento del cibo, passate alle analisi successive (alfred_food/corrections.py)
         from alfred_food.corrections import FoodCorrections
         svc.food_corrections = FoodCorrections(store.db)

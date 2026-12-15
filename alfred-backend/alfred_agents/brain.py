@@ -431,6 +431,14 @@ class _Robust:
 
 
 class GroqBrain:
+    def structured(self, model):
+        """Estrattore con output strutturato sul modello veloce (es. subscriptions.py), con lo stesso ripiego
+        su json_schema del router."""
+        from model_profiles import profile_for
+        fmt = StructuredFormatter(self.settings, llm=self.fast)
+        fmt.strict = profile_for(self.settings.fast_model).strict_json
+        return _Robust(self.fast.with_structured_output(model), fmt, model)
+
     def __init__(self, settings, registry, tools: dict[str, list]):
         from langchain.agents import create_agent
         from langchain_groq import ChatGroq
