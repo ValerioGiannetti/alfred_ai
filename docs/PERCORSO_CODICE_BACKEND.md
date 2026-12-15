@@ -564,6 +564,11 @@ dentro un `asyncio.Task`.
 | Mensile | `monthly.py · MonthlyScheduler` | 1 volta al mese | resoconto del mese | `svc.deliver_report` |
 | App Android | `app_updates.py · AppUpdates.watch` | quando cambia il file | la CI pubblica un APK nuovo | `svc.announce_app_update` → `app.update` + push dati |
 
+**Fuori dal processo di Alfred c'è il container `alfred_corpus`** (`scripts/corpus_update.py --loop`).
+- Aggiorna una volta a settimana, di notte, la biblioteca degli ingegneri.
+- Ogni giro gira in un processo figlio, con il calcolo dei vettori a blocchi piccoli e un tetto di memoria del
+  container, così non può togliere RAM ad Alfred e Qdrant ([CORPUS_MEMORIA.md](CORPUS_MEMORIA.md)).
+
 **Come arriva una notifica: `service.py · push(uid, title, body)`.**
 1. `store.devices(uid)` dà i token FCM registrati.
 2. `fcm.send(...)` manda la notifica a ciascun telefono.
