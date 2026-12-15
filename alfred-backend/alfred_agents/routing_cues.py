@@ -63,7 +63,10 @@ CUES: dict[str, re.Pattern] = {
                    r"uscite del mese"),
     "pratiche": _rx(r"bollett\w*", r"contratt\w*", r"disdett\w*", r"disdi\w*", r"reclam\w*", r"ricorso", r"multa",
                     r"isee", r"730", r"spid", r"rinnov\w* (?:il |la )?(?:passaporto|carta d'identità|patente)",
-                    r"codice fiscale", r"diritto di recesso", r"garanzia del prodotto"),
+                    r"codice fiscale", r"diritto di recesso", r"garanzia del prodotto", r"clausol\w*",
+                    r"da analizzare", r"preventiv\w* (?:che|da|del|della|ricevut\w*)",
+                    r"analizz\w* (?:il |la |lo |l'|questo |questa |quel |quella |mio |mia )?"
+                    r"(?:documento|pdf|file|preventivo|lettera|regolamento|statuto|polizza)"),
     "concierge": _rx(r"ristorant\w*", r"pizzeri\w*", r"trattori\w*", r"osteri\w*", r"sushi", r"prenota(?:mi)? un "
                      r"tavolo", r"concert\w*", r"mostr[ae] (?:d'arte|a|in)", r"aperitiv\w*", r"cosa (?:fare|faccio|"
                      r"facciamo) stasera", r"serata (?:a|in|fuori)", r"cinema", r"teatro"),

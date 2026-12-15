@@ -19,25 +19,28 @@ class AttachmentError(Exception):
     pass
 
 
-def _pages(spec: str | None, total: int) -> range:
+def _pages(spec: str | None, total: int, max_pages: int = MAX_PAGES) -> range:
     m = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+))?\s*", spec or "")
     first = int(m.group(1)) if m else 1
-    last = int(m.group(2)) if m and m.group(2) else (first if m and spec else first + MAX_PAGES - 1)
+    last = int(m.group(2)) if m and m.group(2) else (first if m and spec else first + max_pages - 1)
     first = max(1, min(first, total))
-    last = max(first, min(last, total, first + MAX_PAGES - 1))
+    last = max(first, min(last, total, first + max_pages - 1))
     return range(first - 1, last)
 
 
-def _clip(text: str) -> str:
+def _clip(text: str, max_chars: int = MAX_CHARS) -> str:
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    return text[:MAX_CHARS] + ("\n[…testo troncato]" if len(text) > MAX_CHARS else "")
+    return text[:max_chars] + ("\n[…testo troncato]" if len(text) > max_chars else "")
 
 
-def extract_text(filename: str, mime: str, data: bytes, pages: str | None = None) -> tuple[str, str]:
-    """(testo, descrizione) oppure AttachmentError con un motivo leggibile."""
-    if len(data) > MAX_BYTES:
-        raise AttachmentError("file troppo grande (oltre 15 MB)")
+def extract_text(filename: str, mime: str, data: bytes, pages: str | None = None, *, max_chars: int = MAX_CHARS,
+                 max_pages: int = MAX_PAGES, max_bytes: int = MAX_BYTES) -> tuple[str, str]:
+    """(testo, descrizione) oppure AttachmentError con un motivo leggibile.
+    I limiti di default sono quelli degli allegati email; i documenti di Drive (drive_docs.py) li alzano per
+    leggere un contratto o un manuale per intero."""
+    if len(data) > max_bytes:
+        raise AttachmentError(f"file troppo grande (oltre {max_bytes // (1024 * 1024)} MB)")
     name = filename.lower()
     if mime == "application/pdf" or name.endswith(".pdf"):
         from pypdf import PdfReader
@@ -46,7 +49,7 @@ def extract_text(filename: str, mime: str, data: bytes, pages: str | None = None
             if reader.is_encrypted and not reader.decrypt(""):
                 raise AttachmentError("PDF protetto da password")
             total = len(reader.pages)
-            rng = _pages(pages, total)
+            rng = _pages(pages, total, max_pages)
             text = "\n\n".join(f"[pagina {i + 1}]\n{reader.pages[i].extract_text() or ''}" for i in rng)
         except AttachmentError:
             raise
@@ -55,7 +58,7 @@ def extract_text(filename: str, mime: str, data: bytes, pages: str | None = None
         if len(text.replace("[pagina", "").strip()) < 20 * len(rng):
             raise AttachmentError("il PDF sembra una scansione (immagini senza testo): non riesco a leggerlo")
         more = f", ci sono altre pagine (fino a {total})" if rng.stop < total else ""
-        return _clip(text), f"PDF, pagine {rng.start + 1}-{rng.stop} di {total}{more}"
+        return _clip(text, max_chars), f"PDF, pagine {rng.start + 1}-{rng.stop} di {total}{more}"
     if name.endswith(".docx") or "wordprocessingml" in mime:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -65,13 +68,13 @@ def extract_text(filename: str, mime: str, data: bytes, pages: str | None = None
         ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
         root = ElementTree.fromstring(xml)
         paras = ["".join(t.text or "" for t in p.iter(f"{ns}t")) for p in root.iter(f"{ns}p")]
-        return _clip("\n".join(paras)), "documento Word"
+        return _clip("\n".join(paras), max_chars), "documento Word"
     if name.endswith(".xlsx") or "spreadsheetml" in mime:
-        return _xlsx(data), "foglio Excel"
+        return _xlsx(data, max_chars), "foglio Excel"
     if mime.startswith("text/") or name.endswith((".txt", ".csv", ".md", ".ics", ".json", ".xml")):
         for enc in ("utf-8", "latin-1"):
             try:
-                return _clip(data.decode(enc)), "testo"
+                return _clip(data.decode(enc), max_chars), "testo"
             except UnicodeDecodeError:
                 continue
     if mime.startswith("image/"):
@@ -79,7 +82,7 @@ def extract_text(filename: str, mime: str, data: bytes, pages: str | None = None
     raise AttachmentError("formato non supportato (leggo PDF, Word .docx, Excel .xlsx e testo)")
 
 
-def _xlsx(data: bytes) -> str:
+def _xlsx(data: bytes, max_chars: int = MAX_CHARS) -> str:
     """Celle dei fogli Excel come righe separate da " | " (valori, non formule)."""
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
     try:
@@ -105,4 +108,4 @@ def _xlsx(data: bytes) -> str:
                         out.append(" | ".join(cells).rstrip(" |"))
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
         raise AttachmentError("foglio Excel non leggibile") from e
-    return _clip("\n".join(out))
+    return _clip("\n".join(out), max_chars)
