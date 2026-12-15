@@ -1066,6 +1066,14 @@ private fun AlfredVoiceSection(settings: AppSettings, vm: MainViewModel) {
             onChange = { vm.setFollowUp(it) },
         )
         SwitchRow(
+            title = "Interrompi Alfred mentre parla",
+            subtitle = if (settings.bargeIn) "Mentre Alfred parla di' \"Alfred\" per fargli una domanda nuova, o \"stop\" per " +
+                "farlo tacere. Con le cuffie o a volume medio funziona meglio; se scatta da solo, spegnilo."
+                else "Mentre Alfred parla il microfono è in pausa",
+            checked = settings.bargeIn,
+            onChange = { vm.setBargeIn(it) },
+        )
+        SwitchRow(
             title = "Trascrizione precisa",
             subtitle = if (settings.cloudStt) "Dopo \"Alfred\" il comando viene trascritto sul tuo server (Whisper di Groq): " +
                 "capisce molto meglio l'italiano. Senza rete usa il riconoscimento del telefono."

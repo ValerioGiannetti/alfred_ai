@@ -24,17 +24,35 @@ import java.util.concurrent.TimeUnit
  * Audio PCM 16 kHz, mono, 16 bit; si tengono al massimo [maxBytes] (oltre, si scarta l'inizio non serve: un comando
  * dura pochi secondi).
  */
-class TeeMicStream(private val maxBytes: Int = 30 * 32_000) : InputStream() {
+class TeeMicStream(
+    private val maxBytes: Int = 30 * 32_000,
+    /** true = mentre Alfred parla (barge-in): sorgente «chiamata» con cancellazione dell'eco e del rumore, così il
+     *  microfono sente il meno possibile la voce di Alfred dall'altoparlante. */
+    echoCancel: Boolean = false,
+) : InputStream() {
     private val record: AudioRecord
     private val buffer = ByteArrayOutputStream()
     @Volatile private var closed = false
+    private var aec: android.media.audiofx.AcousticEchoCanceler? = null
+    private var ns: android.media.audiofx.NoiseSuppressor? = null
 
     init {
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val source = if (echoCancel) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            else MediaRecorder.AudioSource.VOICE_RECOGNITION
         @SuppressLint("MissingPermission")   // il servizio parte solo con il permesso del microfono
-        val r = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
+        val r = AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE / 5 * 2) * 2)
         record = r
+        if (echoCancel) {
+            if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                aec = android.media.audiofx.AcousticEchoCanceler.create(r.audioSessionId)?.apply { enabled = true }
+            }
+            if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                ns = android.media.audiofx.NoiseSuppressor.create(r.audioSessionId)?.apply { enabled = true }
+            }
+            Log.i("AlfredVoice", "Barge-in: cancellazione dell'eco ${if (aec != null) "attiva" else "non disponibile"}")
+        }
         record.startRecording()
     }
 
@@ -58,6 +76,8 @@ class TeeMicStream(private val maxBytes: Int = 30 * 32_000) : InputStream() {
         if (closed) return
         closed = true
         runCatching { record.stop() }
+        aec?.release()
+        ns?.release()
         record.release()
     }
 

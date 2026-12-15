@@ -39,7 +39,10 @@ import org.vosk.android.SpeechStreamService
  *   COMMAND -> modello ITALIANO a vocabolario completo + SpeakerModel: trascrive fino al silenzio,
  *              ricontrolla la voce e invia chat.message (source = "voice"), poi torna in WAKE.
  *   ENROLL  -> come WAKE, ma raccoglie gli x-vector di N pronunce di "alfred" e crea l'impronta.
- *   SPEAKING-> microfono in pausa mentre il TTS legge la risposta.
+ *   SPEAKING-> mentre il TTS legge la risposta. Con «Interrompi Alfred mentre parla» (barge-in) il microfono resta
+ *              acceso con la cancellazione dell'eco e ascolta solo «alfred» e «stop» (anche «basta»/«zitto» se il
+ *              modello della parola d'attivazione è quello italiano): «alfred» → smette e ti ascolta, «stop» → smette.
+ *              Senza barge-in il microfono è in pausa.
  *   SEGUITO -> conversazione continua: finita la risposta a voce, torna in COMMAND senza saluto per qualche
  *              secondo, così si può continuare senza ridire "Alfred". "Grazie" / "basta così" chiudono.
  */
@@ -87,6 +90,9 @@ class AlfredListenerService : Service(), RecognitionListener {
     /** true appena l'utente ha cominciato a parlare nel comando in corso (il tempo si allunga). */
     private var heardSpeech = false
     private var tone: ToneGenerator? = null
+    /** true mentre il microfono ascolta «alfred»/«stop» durante la voce di Alfred (barge-in). */
+    private var bargeActive = false
+    private var bargeEnd: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -232,6 +238,8 @@ class AlfredListenerService : Service(), RecognitionListener {
      */
     private fun startCommand(greet: Boolean = false, isFollowUp: Boolean = false) {
         models ?: return
+        bargeActive = false          // il microfono del barge-in lascia il posto a quello del comando
+        bargeEnd?.cancel()
         mode = Mode.COMMAND
         followUp = isFollowUp
         heardSpeech = false
@@ -602,12 +610,91 @@ class AlfredListenerService : Service(), RecognitionListener {
     }
 
     private fun onTtsSpeaking(speaking: Boolean) {
-        speechService?.setPause(speaking)
         if (speaking) {
+            bargeEnd?.cancel()
+            if (bargeActive) return                       // frase successiva della stessa risposta
+            if (mode == Mode.WAKE && settings.bargeIn && models != null && startBargeIn()) return
+            speechService?.setPause(true)
             publish(ListenState.SPEAKING, "Alfred sta parlando…")
-        } else if (mode == Mode.WAKE && speechService != null) {
+            return
+        }
+        if (bargeActive) {
+            // la voce di Android segnala la fine a ogni frase: si aspetta un attimo prima di chiudere il barge-in
+            bargeEnd?.cancel()
+            bargeEnd = scope.launch {
+                delay(BARGE_END_MS)
+                if (bargeActive) {
+                    bargeActive = false
+                    startWake()
+                }
+            }
+            return
+        }
+        speechService?.setPause(false)
+        if (mode == Mode.WAKE && speechService != null) {
             publish(ListenState.WAKE, "In ascolto: di' \"Alfred\"")
         }
+    }
+
+    /** Microfono con cancellazione dell'eco + riconoscitore che conosce solo poche parole. */
+    private fun startBargeIn(): Boolean {
+        val m = models ?: return false
+        return try {
+            stopRecognition()
+            val stream = TeeMicStream(maxBytes = 0, echoCancel = true)
+            val rec = Recognizer(m.wake, SAMPLE_RATE, if (m.wakeIsEnglish) BARGE_GRAMMAR_EN else BARGE_GRAMMAR_IT)
+                .apply {
+                    setWords(true)
+                    m.speaker?.let { setSpeakerModel(it) }
+                }
+            recognizer = rec
+            micTee = stream
+            streamService = SpeechStreamService(rec, stream, SAMPLE_RATE).also { it.start(this) }
+            bargeActive = true
+            publish(ListenState.SPEAKING, "Alfred sta parlando… (di' \"Alfred\" o \"stop\" per interromperlo)")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Barge-in non disponibile: microfono in pausa", e)
+            stopRecognition()
+            bargeActive = false
+            runCatching { startWake() }
+            speechService?.setPause(true)
+            false
+        }
+    }
+
+    /**
+     * Interruzione: una sola parola tra quelle ammesse, chiara, con la tua voce se la verifica è attiva (la voce di
+     * Alfred dall'altoparlante non deve fermarlo da sola). Ritorna la parola, o null.
+     */
+    private fun checkBarge(json: JSONObject): String? {
+        val word = json.optJSONArray("result")?.singleWordOrNull() ?: return null
+        val w = word.optString("word")
+        if (w !in BARGE_WORDS) return null
+        val conf = word.optDouble("conf", 0.0).toFloat()
+        if (conf < settings.wakeThreshold) return null
+        val profile = settings.voiceProfile
+        if (settings.verifyActive && profile != null) {
+            val emb = SpeakerVerifier.extract(json) ?: return null
+            if (emb.frames < SpeakerVerifier.MIN_FRAMES) return null
+            val score = SpeakerVerifier.scoreWake(emb, profile)
+            ListenerStateBus.setCheck(VoiceCheck(conf, score, accepted = score >= settings.speakerThreshold,
+                reason = if (score >= settings.speakerThreshold) "interrotto" else "voce diversa dalla tua"))
+            if (score < settings.speakerThreshold) return null
+        }
+        return w
+    }
+
+    private fun onBarge(word: String) {
+        Log.i(TAG, "Barge-in: «$word»")
+        bargeActive = false
+        bargeEnd?.cancel()
+        fillerJob?.cancel()
+        followUpJob?.cancel()
+        replyIds.clear()
+        tts?.stop()
+        stopRecognition()
+        if (word == WAKE_WORD) startCommand(greet = false) else startWake()
     }
 
     // ---------------- RecognitionListener (callback sul main thread) ----------------
@@ -629,6 +716,10 @@ class AlfredListenerService : Service(), RecognitionListener {
     private fun handleResult(hypothesis: String?) {
         if (hypothesis == null) return
         val json = runCatching { JSONObject(hypothesis) }.getOrNull() ?: return
+        if (bargeActive) {
+            checkBarge(json)?.let { onBarge(it) }
+            return
+        }
         when (mode) {
             Mode.WAKE -> if (checkWake(json)) startCommand(greet = true)
             Mode.ENROLL -> onEnrollResult(json)
@@ -771,6 +862,7 @@ class AlfredListenerService : Service(), RecognitionListener {
     }
 
     override fun onDestroy() {
+        bargeEnd?.cancel()
         commandTimeout?.cancel()
         followUpJob?.cancel()
         enrollTimeout?.cancel()
@@ -838,5 +930,10 @@ class AlfredListenerService : Service(), RecognitionListener {
         /** Solo "alfred": niente varianti. [unk] assorbe tutto il resto. */
         private const val WAKE_WORD = "alfred"
         private const val WAKE_GRAMMAR = """["alfred", "[unk]"]"""
+        /** Barge-in: il modello inglese della parola d'attivazione conosce «alfred» e «stop» (non «basta»). */
+        private const val BARGE_GRAMMAR_EN = """["alfred", "stop", "[unk]"]"""
+        private const val BARGE_GRAMMAR_IT = """["alfred", "stop", "basta", "zitto", "[unk]"]"""
+        private val BARGE_WORDS = setOf("alfred", "stop", "basta", "zitto")
+        private const val BARGE_END_MS = 600L
     }
 }

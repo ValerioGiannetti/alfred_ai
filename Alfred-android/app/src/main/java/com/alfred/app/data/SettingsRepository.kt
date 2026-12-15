@@ -92,6 +92,8 @@ data class AppSettings(
     val addressAs: String = "signore",
     /** Conversazione continua: dopo la risposta a voce resta in ascolto qualche secondo, senza ridire "Alfred". */
     val followUp: Boolean = true,
+    /** Interrompere Alfred mentre parla dicendo «Alfred» o «stop» (voice/AlfredListenerService, barge-in). */
+    val bargeIn: Boolean = true,
     /** Comandi vocali trascritti sul server (Whisper di Groq): molto più precisi di Vosk; senza rete resta Vosk. */
     val cloudStt: Boolean = true,
     /** Voce naturale generata dal server (Google Chirp 3 HD); senza rete o senza server, la voce di Android. */
@@ -147,6 +149,7 @@ class SettingsRepository(private val context: Context) {
         val GREETING = booleanPreferencesKey("greeting_enabled")
         val ADDRESS_AS = stringPreferencesKey("address_as")
         val FOLLOW_UP = booleanPreferencesKey("voice_follow_up")
+        val BARGE_IN = booleanPreferencesKey("voice_barge_in")
         val VOICE = stringPreferencesKey("tts_voice")
         val RATE = floatPreferencesKey("tts_rate")
         val PITCH = floatPreferencesKey("tts_pitch")
@@ -194,6 +197,7 @@ class SettingsRepository(private val context: Context) {
             greetingEnabled = p[Keys.GREETING] ?: true,
             addressAs = p[Keys.ADDRESS_AS] ?: "signore",
             followUp = p[Keys.FOLLOW_UP] ?: true,
+            bargeIn = p[Keys.BARGE_IN] ?: true,
             cloudStt = p[Keys.CLOUD_STT] ?: true,
             cloudTts = p[Keys.CLOUD_TTS] ?: true,
             cloudVoice = p[Keys.CLOUD_VOICE],
@@ -279,6 +283,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGreeting(enabled: Boolean) = context.dataStore.edit { it[Keys.GREETING] = enabled }
     suspend fun setAddressAs(value: String) = context.dataStore.edit { it[Keys.ADDRESS_AS] = value }
     suspend fun setFollowUp(enabled: Boolean) = context.dataStore.edit { it[Keys.FOLLOW_UP] = enabled }
+    suspend fun setBargeIn(enabled: Boolean) = context.dataStore.edit { it[Keys.BARGE_IN] = enabled }
 
     suspend fun setCloudStt(enabled: Boolean) = context.dataStore.edit { it[Keys.CLOUD_STT] = enabled }
 
