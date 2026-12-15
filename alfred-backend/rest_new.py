@@ -256,6 +256,12 @@ async def build_services():
         svc.device_control = device_mod.DeviceControl(svc.hub, store, fcm=fcm, google=google if gcfg.enabled else None,
                                                       default_tz=settings.timezone)
         device_mod.configure(svc.device_control)
+        # piano della settimana: la domenica sera la proposta, approvazione con un tocco (week_planner.py)
+        from alfred_agents import week_planner as week_mod
+        svc.week_planner = week_mod.WeekPlanner(svc)
+        week_mod.configure(svc.week_planner)
+        svc.week_planner.start()
+        stack.push_async_callback(svc.week_planner.stop)
         # correzioni al riconoscimento del cibo, passate alle analisi successive (alfred_food/corrections.py)
         from alfred_food.corrections import FoodCorrections
         svc.food_corrections = FoodCorrections(store.db)
