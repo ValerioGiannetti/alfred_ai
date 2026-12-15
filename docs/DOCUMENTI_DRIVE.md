@@ -8,8 +8,12 @@ una cartella **Alfred**:
 | **Alfred › Biblioteca** | manuali, libri, appunti, normative: materiale da **consultare** | ogni 3 ore legge da solo i file nuovi o cambiati; con «aggiorna la biblioteca» li legge subito |
 | **Alfred › Da analizzare** | contratti, preventivi, lettere, regolamenti da **analizzare** | **solo su richiesta**: «analizza il contratto della palestra» |
 
-Le cartelle si possono creare a mano su Drive, oppure chiedendo ad Alfred «crea le cartelle su Drive»: compare la
-card di conferma. I file si caricano dove si preferisce: app Drive del telefono, sito, PC.
+Le cartelle **non si creano da sole**. Si possono creare a mano su Drive, oppure chiedendo ad Alfred «crea le
+cartelle su Drive»: compare la card di conferma.
+- Per crearle basta il permesso dei backup, che hai già.
+- Per **leggere** i file che ci metti serve anche la lettura di Drive (`drive.readonly`). Se manca, Alfred crea le
+  cartelle e ti avvisa di ricollegare Google.
+- In **Impostazioni → Account Google** vedi lo stato: «Google Drive: backup ✓ · lettura documenti ✓/✗». I file si caricano dove si preferisce: app Drive del telefono, sito, PC.
 
 ## Privacy
 
@@ -116,3 +120,14 @@ Pratiche ha anche `propose_calendar_event`, per mettere in agenda le scadenze tr
 - senza permesso l'esperto lo dice;
 - le cartelle si creano solo dopo la conferma;
 - `documents.py` non viene importato.
+
+## Aggiornamento: cartelle anche senza permesso di lettura
+
+**Prima.** `crea_cartelle_drive` chiedeva il permesso di lettura anche solo per creare le cartelle. Senza quel
+permesso rispondeva «ricollega Google» e non creava niente: su Drive restava solo «Alfred backup».
+
+**Ora.**
+- **`_ready(read=False)`.** Per creare basta `drive.file`; se manca la lettura, la risposta e la conferma lo dicono.
+- **`oauth.status`.** Dice anche `driveBackup` (permesso dei backup) oltre a `drive` (lettura); l'app li mostra in
+  Account Google.
+- **Test:** `test_cartelle_anche_senza_permesso_di_lettura`.

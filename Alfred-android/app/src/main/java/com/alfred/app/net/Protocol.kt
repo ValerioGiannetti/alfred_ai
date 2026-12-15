@@ -646,6 +646,10 @@ data class GoogleStatus(
     val email: String? = null,
     val calendar: Boolean = false,
     val gmail: Boolean = false,
+    /** Lettura dei documenti in Drive › Alfred (Biblioteca, Da analizzare). */
+    val drive: Boolean = false,
+    /** Copia dei backup su Drive. */
+    val driveBackup: Boolean = false,
 )
 
 @Serializable

@@ -320,12 +320,19 @@ def configure(docs: DriveDocs | None) -> None:
     _docs = docs
 
 
-async def _ready() -> tuple[str | None, str | None]:
-    """(uid, None) se si può leggere Drive, altrimenti (None, messaggio per l'esperto)."""
+async def _ready(read: bool = True) -> tuple[str | None, str | None]:
+    """(uid, None) se si può usare Drive, altrimenti (None, messaggio per l'esperto).
+    `read=False`: basta il permesso dei backup (drive.file), che serve a CREARE le cartelle."""
     from .tools import _turn
     uid = _turn().user_id
     if _docs is None or _docs.google is None or not _docs.google.enabled:
         return None, "Google Drive non è configurato sul server."
+    if not read:
+        from alfred_google.oauth import DRIVE_SCOPE
+        if await _docs.can_read(uid) or await _docs.google.auth.has_scope(uid, DRIVE_SCOPE):
+            return uid, None
+        return None, ("Google non è collegato con il permesso di Drive: l'utente deve ricollegare Google dall'app "
+                      "(Impostazioni → Account Google) e accettare Google Drive.")
     if not await _docs.can_read(uid):
         return None, ("Alfred non ha ancora il permesso di leggere Drive: l'utente deve ricollegare Google dall'app "
                       "(Impostazioni → Account Google) e accettare la lettura di Google Drive.")
@@ -399,20 +406,29 @@ async def aggiorna_biblioteca() -> str:
 @tool
 async def crea_cartelle_drive() -> str:
     """Propone di creare su Google Drive la cartella «Alfred» con «Biblioteca» e «Da analizzare» (solo quelle che
-    mancano). Serve la conferma dell'utente."""
-    uid, err = await _ready()
+    mancano). Serve la conferma dell'utente. Funziona anche senza il permesso di lettura (che serve poi per leggere
+    i file che l'utente ci mette)."""
+    uid, err = await _ready(read=False)
     if err:
         return err
     from .assistant_tools import _propose
+    can_read = await _docs.can_read(uid)
 
     async def execute():
         await _docs.create_folders(uid)
-        return {"status": "done", "message": "Cartelle pronte su Drive: Alfred › Biblioteca e Alfred › Da analizzare"}
+        msg = "Cartelle pronte su Drive: Alfred › Biblioteca e Alfred › Da analizzare"
+        if not can_read:
+            msg += ". Per leggere i file che ci metti, ricollega Google dall'app e accetta la lettura di Drive"
+        return {"status": "done", "message": msg}
 
-    return await _propose("drive.folders", "Creo le cartelle su Google Drive", "Alfred › Biblioteca, Da analizzare",
-                          execute, ["Alfred › Biblioteca: documenti da cui gli esperti imparano",
-                                    "Alfred › Da analizzare: contratti e documenti da far analizzare",
-                                    "Alfred legge solo queste cartelle, non il resto del Drive"])
+    out = await _propose("drive.folders", "Creo le cartelle su Google Drive", "Alfred › Biblioteca, Da analizzare",
+                         execute, ["Alfred › Biblioteca: documenti da cui gli esperti imparano",
+                                   "Alfred › Da analizzare: contratti e documenti da far analizzare",
+                                   "Alfred legge solo queste cartelle, non il resto del Drive"])
+    if not can_read:
+        out += (" Avvisa l'utente: per LEGGERE i file nelle cartelle serve ancora ricollegare Google dall'app "
+                "(Impostazioni → Account Google) accettando la lettura di Google Drive.")
+    return out
 
 
 @tool

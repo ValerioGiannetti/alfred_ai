@@ -1355,6 +1355,20 @@ private fun GoogleSection(vm: MainViewModel) {
             },
             style = MaterialTheme.typography.bodyMedium,
         )
+        if (s?.connected == true) {
+            Text(
+                "Google Drive: backup " + (if (s.driveBackup) "✓" else "✗") +
+                    " · lettura documenti (Alfred › Biblioteca, Da analizzare) " + (if (s.drive) "✓" else "✗"),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (s.drive && s.driveBackup) TextSecondary else Danger,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (!s.drive) Text(
+                "Per far leggere ad Alfred i documenti su Drive tocca Ricollega e accetta la lettura di Google Drive. " +
+                    "Le cartelle le crea Alfred se gli dici «crea le cartelle su Drive».",
+                style = MaterialTheme.typography.bodySmall, color = TextSecondary,
+            )
+        }
         if (s?.connected == true && (!s.calendar || !s.gmail)) {
             Text(
                 "Permessi mancanti: " + listOfNotNull("calendario".takeIf { !s.calendar }, "posta".takeIf { !s.gmail })

@@ -157,7 +157,7 @@ class GoogleAuth:
         scopes = set((row[2] or "").split())
         return {"configured": True, "connected": True, "email": row[0],
                 "calendar": CALENDAR_SCOPE in scopes, "gmail": GMAIL_SCOPE in scopes,
-                "drive": DRIVE_READ_SCOPE in scopes}
+                "drive": DRIVE_READ_SCOPE in scopes, "driveBackup": DRIVE_SCOPE in scopes}
 
     async def has_scope(self, user_id: str, scope: str) -> bool:
         row = await self._row(user_id)
