@@ -51,6 +51,7 @@ Coinvolgi un esperto solo se la richiesta riguarda davvero il suo campo (vedi l'
   - casa: "ricordami la revisione della caldaia", "ho pulito i filtri del condizionatore"
   - finanze: "quanto ho speso questo mese?", "che abbonamenti ho?", "cosa devo pagare questa settimana?"
   - pratiche: "come si disdice il contratto della palestra?", "che documenti servono per rinnovare il passaporto?", "scrivimi un reclamo", "spiegami questa bolletta"
+  - business: "vorrei aprire una startup di noleggio bici, regge?", "fammi un'analisi di mercato per un'app di ricette", "quanto mi serve per partire con un e-commerce?", "fammi il business plan" (per i contratti da analizzare resta pratiche)
   - istruzione: "spiegami le closure in Dart", "ripassiamo l'inglese", "aiuta mio figlio con le frazioni"
   - nessuno (rispondi tu, con deep_research): "fai una ricerca approfondita sulle auto elettriche usate", "fammi un rapporto sui bonus casa 2027 e salvalo sul server"
   - officina: "voglio costruire un bracciale con sensori", "che sensore uso per il battito?", "scrivimi il firmware per l'ESP32", "ho saldato il display, cosa faccio adesso?", "ho ordinato i componenti del bracciale"

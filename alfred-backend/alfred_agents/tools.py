@@ -415,6 +415,10 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .backup import BACKUP_TOOLS
     from .contacts import CONTACT_TOOLS
     from .drive_docs import ANALYZE_TOOLS, LIBRARY_TOOLS, MANAGE_TOOLS
+    from .business import conti_startup
+    from .goals import GOAL_TOOLS
+    BUSINESS_PROJECT_TOOLS = {"projects_list", "project_show", "project_create", "project_steps_add",
+                              "project_step_done", "project_note_save", "project_note_read", "project_status"}
     from .delegate import DELEGATE_TOOLS
     auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
     from .cad.tools import CAD_TOOLS
@@ -460,6 +464,9 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         "elettrica": ELEC_TOOLS + [web_search, deep_research, site_crawl],
         "informatica": INFO_TOOLS + [web_search, deep_research, site_crawl],
         "biochimica": BIO_TOOLS + [web_search, deep_research, site_crawl],
+        # Business: idea → mercato (fonti) → conti calcolati → cosa serve in Italia (fonti ufficiali) → progetto
+        "business": [conti_startup, ex.calc, *KNOWLEDGE_TOOLS, deep_research, site_crawl, *pw.PAPERWORK_TOOLS,
+                     *[t for t in pj.PROJECT_TOOLS if t.name in BUSINESS_PROJECT_TOOLS], *GOAL_TOOLS],
     }
     for name, skill in registry.experts.items():
         ref = make_reference_tool(skill)

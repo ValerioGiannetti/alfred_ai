@@ -71,6 +71,11 @@ CASES: list[dict] = [
     {"text": "Che abbonamenti ho attivi?", "exp": ["finanze"]},
     {"text": "Quanto ho speso al ristorante a novembre?", "exp": ["finanze"]},
     {"text": "Cosa devo pagare questa settimana?", "exp": ["finanze"], "alt": [["finanze", "casa"]]},
+    # --- business
+    {"text": "Vorrei aprire un'attività di noleggio bici elettriche, secondo te funziona?", "exp": ["business"]},
+    {"text": "Fammi un'analisi dei concorrenti per un'app di ricette per celiaci", "exp": ["business"]},
+    {"text": "Quanto mi serve per partire con un e-commerce di caffè?", "exp": ["business"]},
+    {"text": "Analizza il contratto d'affitto del locale che ho messo su Drive", "exp": ["pratiche"], "alt": [["pratiche", "business"]]},
     # --- pratiche
     {"text": "Come si disdice il contratto della palestra?", "exp": ["pratiche"]},
     {"text": "Che documenti servono per rinnovare la carta d'identità?", "exp": ["pratiche"]},
