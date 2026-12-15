@@ -37,7 +37,9 @@ CUES: dict[str, re.Pattern] = {
                     r"(?:aprire|avviare|lanciare|fondare|mettere su) (?:un|una|la mia|il mio) (?:attività|azienda|"
                     r"impresa|società|negozio|startup|e-?commerce|business)", r"concorrent\w*", r"\bmvp\b",
                     r"investitor\w*", r"pitch", r"punto di pareggio", r"break-?even"),
-    "agenda": _rx(r"appuntament\w*", r"calendari\w*", r"in agenda", r"l'agenda", r"riunion\w*",
+    "agenda": _rx(r"svegli(?:a|ami|e)\b", r"\btimer\b", r"non disturbar\w*",
+                  r"(?:modalità |metti(?:mi)? (?:il |in )?|telefono (?:in |sul )?)silenzios\w*",
+                  r"appuntament\w*", r"calendari\w*", r"in agenda", r"l'agenda", r"riunion\w*",
                   r"quando sono liber[oa]", r"(?:sono|è) liber[oa] (?:domani|oggi|stasera|lunedì|martedì|mercoledì|"
                   r"giovedì|venerdì|sabato|domenica)", r"fissa(?:mi|re)? (?:un|il|la|lo|l')\s?(?:appuntament\w*|"
                   r"riunion\w*|incontr\w*|dentista|medico|visita)"),

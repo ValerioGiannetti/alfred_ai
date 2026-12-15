@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.BatteryAlert
@@ -119,6 +120,7 @@ fun SettingsScreen(vm: MainViewModel, padding: PaddingValues) {
         RemindersSection(settings, vm)
         HealthSection(settings, vm)
         ContactsSection(settings, vm)
+        DeviceSection(settings, vm)
         ProfileSection(settings, vm)
         VoiceSection(settings, listen, vm)
         AlfredVoiceSection(settings, vm)
@@ -725,6 +727,65 @@ private fun HealthSection(settings: AppSettings, vm: MainViewModel) {
 // ---------------------------------------------------------------------------
 // Rubrica: un contatto per volta su richiesta, più i compleanni (contacts/PhoneContacts.kt)
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Sveglie, timer e «Non disturbare» (device/): elenco, silenzioso negli impegni, permessi
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun DeviceSection(settings: AppSettings, vm: MainViewModel) {
+    val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val resumed by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    var tick by remember { mutableIntStateOf(0) }
+    val alarms = remember(resumed, tick) { com.alfred.app.device.AlfredAlarms.all(context).sortedBy { it.at } }
+    val dndOk = remember(resumed) { com.alfred.app.device.DndControl.granted(context) }
+    val fullOk = remember(resumed) { com.alfred.app.device.AlfredAlarms.canFullScreen(context) }
+    fun open(action: String, pkg: Boolean = false) = runCatching {
+        context.startActivity(android.content.Intent(action).apply {
+            if (pkg) data = android.net.Uri.fromParts("package", context.packageName, null)
+        })
+    }
+
+    Section("Sveglie e silenzioso", Icons.Outlined.Alarm) {
+        Text(
+            "Chiedi ad Alfred «svegliami alle 7», «timer 10 minuti», «non disturbarmi per un'ora». " +
+                "Suonano anche con l'app chiusa.",
+            style = MaterialTheme.typography.bodySmall, color = TextSecondary,
+        )
+        if (alarms.isEmpty()) {
+            Text("Nessuna sveglia o timer attivo", style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 6.dp))
+        }
+        alarms.forEach { a ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(com.alfred.app.device.AlfredAlarms.describe(a), style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = { com.alfred.app.device.AlfredAlarms.cancel(context, a.id); tick++ }) {
+                    Text("Togli")
+                }
+            }
+        }
+        if (!fullOk) PermissionRow(
+            ok = false, title = "Sveglia a schermo intero", okText = "", action = "Consenti",
+            koText = "Suona lo stesso, ma solo come notifica",
+        ) { open(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg = true) }
+        SwitchRow(
+            title = "Silenzioso durante gli impegni",
+            subtitle = "«Non disturbare» si accende all'inizio degli impegni in agenda e si spegne alla fine " +
+                "(non quelli di tutto il giorno né quelli segnati «libero»). Non tocca il silenzioso messo da te",
+            checked = settings.dndMeetings,
+            onChange = { on ->
+                vm.setDndMeetings(on)
+                if (on && !dndOk) open(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            },
+        )
+        PermissionRow(
+            ok = dndOk, title = "Accesso «Non disturbare»", okText = "Concesso", action = if (dndOk) null else "Concedi",
+            koText = "Serve per «non disturbarmi» e per il silenzioso negli impegni",
+        ) { open(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) }
+    }
+}
 
 @Composable
 private fun ContactsSection(settings: AppSettings, vm: MainViewModel) {

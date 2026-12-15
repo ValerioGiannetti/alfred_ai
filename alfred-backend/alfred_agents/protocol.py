@@ -141,3 +141,7 @@ GOALS_DATA = "goals.data"                  # server → client: {goals: [...], e
 CONTACTS_LOOKUP = "contacts.lookup"        # server → app Android: {reqId, query}
 CONTACTS_RESULT = "contacts.result"        # app → server: {reqId, matches: [{name, phones, emails}] | error: off|denied}
 CONTACTS_SYNC = "contacts.sync"            # app → server: {birthdays: [{name, month, day, year?}]} oppure {clear: true}
+# comandi al telefono (device_control.py): sveglie, timer, «Non disturbare»
+DEVICE_COMMAND = "device.command"          # server → app Android: {reqId, cmd, args}
+DEVICE_RESULT = "device.result"            # app → server: {reqId, ok, message, data}  (anche via POST /device/event)
+DEVICE_SETTINGS = "device.settings"        # app → server: {dndMeetings: bool}

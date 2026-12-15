@@ -98,6 +98,10 @@ object MsgType {
     const val CONTACTS_LOOKUP = "contacts.lookup"
     const val CONTACTS_RESULT = "contacts.result"
     const val CONTACTS_SYNC = "contacts.sync"
+    // comandi dal server al telefono (device/DeviceCommands.kt): sveglie, timer, «Non disturbare»
+    const val DEVICE_COMMAND = "device.command"
+    const val DEVICE_RESULT = "device.result"
+    const val DEVICE_SETTINGS = "device.settings"
     const val PANTRY_UPDATE = "pantry.update"
     const val PRODUCT_LOOKUP = "product.lookup"
     const val TRIP_UPDATE = "trip.update"
@@ -1263,6 +1267,14 @@ data class HealthDay(
 /** days = riepiloghi; clear = true quando l'utente smette di condividere (il server cancella tutto). */
 @Serializable
 data class HealthSyncPayload(val days: List<HealthDay> = emptyList(), val clear: Boolean = false)
+
+/** Server → telefono: un comando (device_control.py). */
+@Serializable
+data class DeviceCommand(val reqId: String, val cmd: String, val args: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()))
+
+/** Telefono → server: impostazioni che il server deve conoscere. */
+@Serializable
+data class DeviceSettings(val dndMeetings: Boolean)
 
 /** Server → telefono: cerca questo nome in rubrica. */
 @Serializable

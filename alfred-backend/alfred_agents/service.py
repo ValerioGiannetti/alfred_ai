@@ -345,6 +345,8 @@ class AlfredService:
             await self.on_health(conn, env)
         elif t in (P.CONTACTS_RESULT, P.CONTACTS_SYNC):
             await self.on_contacts(conn, env)
+        elif t in (P.DEVICE_RESULT, P.DEVICE_SETTINGS):
+            await self.on_device(conn.user.id, t, env["payload"])
         elif t == P.CHAT_FEEDBACK:
             await self.on_feedback(conn, env)
         elif t in (P.RESEARCH_REQUEST, P.RESEARCH_GET, P.RESEARCH_UPDATE):
@@ -1232,6 +1234,26 @@ class AlfredService:
     async def on_connect(self, conn: Connection) -> None:
         if self.google is not None:
             await conn.send(P.envelope(P.GOOGLE_STATUS, await self.google.auth.status(conn.user.id)))
+        dc = getattr(self, "device_control", None)
+        if dc is not None and not str(conn.device).startswith("desktop"):
+            async def plan():   # «silenzioso durante gli impegni»: il telefono riceve il piano aggiornato
+                try:
+                    if (await self.store.settings(conn.user.id)).get("dnd_meetings"):
+                        await dc.push_dnd_plan(conn.user.id, force=True)
+                except Exception:  # noqa: BLE001
+                    log.exception("Piano del silenzioso non inviato")
+            self._spawn(plan())
+
+    async def on_device(self, uid: str, t: str, payload: dict) -> None:
+        """Esito di un comando al telefono (device_control.py) o impostazioni del telefono. Arriva dal WebSocket o
+        da POST /device/event (app chiusa, svegliata da Firebase)."""
+        dc = getattr(self, "device_control", None)
+        if dc is None:
+            return
+        if t == P.DEVICE_RESULT:
+            dc.resolve(uid, payload)
+        elif t == P.DEVICE_SETTINGS:
+            await dc.on_settings(uid, payload)
 
     # ------------------------------------------------------------------ azioni con consenso
     async def on_action(self, conn: Connection, env: dict) -> None:
