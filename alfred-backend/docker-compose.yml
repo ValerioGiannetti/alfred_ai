@@ -61,7 +61,17 @@ services:
     environment:
       QDRANT_URL: ${QDRANT_URL_DOCKER:-http://alfred_qdrant:6333}
       CORPUS_DIR: /corpus
+      # memoria (docs/CORPUS_MEMORIA.md): un giro per notte, in un processo figlio, vettori 8 testi alla volta.
+      # Con un server da 8 GB: CORPUS_EMBED_BATCH=32 e mem_limit 3g.
+      CORPUS_HOURS: "2-6"
+      CORPUS_EMBED_BATCH: "8"
+      CORPUS_EMBED_THREADS: "2"
     command: ["python", "scripts/corpus_update.py", "--loop"]
+    # tetto: se un giro sfora, il sistema ferma SOLO il corpus (riprova la notte dopo), mai Alfred o Qdrant
+    mem_limit: 1500m
+    memswap_limit: 1500m
+    cpus: 1.0
+    cpu_shares: 256
     volumes:
       - ./corpus:/corpus
     depends_on:

@@ -8,7 +8,12 @@
     python scripts/corpus_update.py --index-only          # niente download: mette in biblioteca ciò che manca
 
 Variabili: CORPUS_DIR, QDRANT_URL, EMBED_DENSE_MODEL, CORPUS_CONTACT (email nello User-Agent), RETRAIN_MIN_TOKENS,
-RETRAIN_MIN_DAYS, CORPUS_EVERY_DAYS, ARXIV_SINCE.
+RETRAIN_MIN_DAYS, CORPUS_EVERY_DAYS, ARXIV_SINCE, CORPUS_HOURS (predefinito "2-6": il giro parte solo di notte),
+CORPUS_EMBED_BATCH (8) e CORPUS_EMBED_THREADS (2): memoria e CPU del calcolo dei vettori.
+
+Memoria (docs/CORPUS_MEMORIA.md): con --loop ogni giro gira in un PROCESSO FIGLIO a priorità bassa. Il modello di
+embedding (~1 GB) e la memoria del motore ONNX esistono solo durante il giro e alla fine tornano al sistema; tra un
+giro e l'altro il servizio resta di poche decine di MB.
 
 Primo riempimento (una volta, può durare ore: arXiv chiede pause di 3 s tra le richieste):
     python scripts/corpus_update.py --domain meccanica --arxiv-since 2021-01-01 \
@@ -45,7 +50,9 @@ async def make_library():
     from alfred_agents.experts.library import ExpertLibrary
     from alfred_agents.memory import FastEmbedder
     embedder = await asyncio.to_thread(
-        FastEmbedder, os.getenv("EMBED_DENSE_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"))
+        FastEmbedder, os.getenv("EMBED_DENSE_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"),
+        batch_size=int(os.getenv("CORPUS_EMBED_BATCH", "8")),
+        threads=int(os.getenv("CORPUS_EMBED_THREADS", "2")) or None)
     client = AsyncQdrantClient(url=url, api_key=os.getenv("QDRANT_API_KEY") or None, timeout=60)
     return ExpertLibrary(client, embedder)
 
@@ -77,6 +84,31 @@ async def once(args) -> None:
     store.close()
 
 
+def in_hours(hour: int, spec: str) -> bool:
+    """"2-6" = dalle 2:00 alle 5:59; "22-4" attraversa la mezzanotte; "" o "0-24" = sempre."""
+    try:
+        a, b = (int(x) for x in (spec or "0-24").split("-", 1))
+    except ValueError:
+        return True
+    if a == b or (a, b) == (0, 24):
+        return True
+    return a <= hour < b if a < b else (hour >= a or hour < b)
+
+
+def due(now: float, hour: int, last_ok: float, last_try: float, every: float, hours: str) -> bool:
+    """Si parte se è passato `every` dall'ultimo giro riuscito, siamo nella fascia oraria e non si è già provato
+    nelle ultime 20 ore (un giro fallito, es. fermato per memoria, si riprova la notte dopo, non subito)."""
+    return now - last_ok >= every and in_hours(hour, hours) and now - last_try >= 20 * 3600
+
+
+def run_child(argv: list[str]) -> int:
+    """Un giro in un processo figlio a priorità bassa: alla fine il sistema riprende TUTTA la sua memoria."""
+    import subprocess
+    args = [a for a in argv if a != "--loop"]
+    return subprocess.run([sys.executable, str(Path(__file__).resolve()), *args],
+                          preexec_fn=lambda: os.nice(10)).returncode
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     ap = argparse.ArgumentParser()
@@ -92,17 +124,33 @@ def main() -> None:
     if not args.loop:
         asyncio.run(once(args))
         return
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
     every = float(os.getenv("CORPUS_EVERY_DAYS", "7")) * 86400
-    stamp = Path(os.getenv("CORPUS_DIR", "corpus")) / ".ultimo_giro"
+    hours = os.getenv("CORPUS_HOURS", "2-6")
+    tz = ZoneInfo(os.getenv("TZ") or os.getenv("ALFRED_TZ") or "Europe/Rome")
+    root = Path(os.getenv("CORPUS_DIR", "corpus"))
+    stamp, tried = root / ".ultimo_giro", root / ".ultimo_tentativo"
+
+    def read(p: Path) -> float:
+        try:
+            return float(p.read_text())
+        except (OSError, ValueError):
+            return 0.0
+
+    log.info("Corpus: un giro ogni %.0f giorni, solo tra le ore %s", every / 86400, hours)
     while True:
-        last = float(stamp.read_text()) if stamp.exists() else 0
-        if time.time() - last >= every:
-            try:
-                asyncio.run(once(args))
-            except Exception:  # noqa: BLE001 — il servizio non deve morire per un giro andato male
-                log.exception("Aggiornamento non riuscito: riprovo al prossimo giro")
-            stamp.write_text(str(time.time()))
-        time.sleep(3600)
+        now = time.time()
+        if due(now, datetime.now(tz).hour, read(stamp), read(tried), every, hours):
+            tried.write_text(str(now))
+            code = run_child(sys.argv[1:])
+            if code == 0:
+                stamp.write_text(str(time.time()))
+                log.info("Giro del corpus finito")
+            else:   # -9 = fermato dal sistema (memoria finita o tetto del container)
+                log.error("Giro del corpus non riuscito (codice %s%s): riprovo la prossima notte", code,
+                          ", memoria esaurita" if code in (-9, 137) else "")
+        time.sleep(600)
 
 
 if __name__ == "__main__":

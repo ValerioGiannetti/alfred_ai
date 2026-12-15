@@ -41,19 +41,25 @@ class Embedder(Protocol):
 class FastEmbedder:
     """Embedding in locale con FastEmbed (nessun dato inviato fuori). I modelli si scaricano al primo avvio."""
 
-    def __init__(self, dense_model: str, sparse_model: str = "Qdrant/bm25", language: str = "italian"):
+    def __init__(self, dense_model: str, sparse_model: str = "Qdrant/bm25", language: str = "italian",
+                 batch_size: int = 256, threads: int | None = None):
+        """`batch_size`: quanti testi il modello elabora insieme. Il motore ONNX tiene la memoria del blocco più
+        grande visto, quindi un valore piccolo abbassa molto il picco di RAM (il corpus usa 8, vedi
+        docs/CORPUS_MEMORIA.md). `threads`: thread della CPU (None = tutti)."""
         from fastembed import SparseTextEmbedding, TextEmbedding
-        self._dense = TextEmbedding(dense_model)
-        self._sparse = SparseTextEmbedding(sparse_model, language=language)
+        self.batch_size = batch_size
+        self._dense = TextEmbedding(dense_model, threads=threads)
+        self._sparse = SparseTextEmbedding(sparse_model, language=language, threads=threads)
         self.dim = len(next(iter(self._dense.embed(["prova"]))))
 
     async def dense(self, texts: list[str]) -> list[list[float]]:
-        return await asyncio.to_thread(lambda: [v.tolist() for v in self._dense.embed(texts)])
+        return await asyncio.to_thread(
+            lambda: [v.tolist() for v in self._dense.embed(texts, batch_size=self.batch_size)])
 
     async def sparse_docs(self, texts: list[str]) -> list[models.SparseVector]:
         def run():
             return [models.SparseVector(indices=e.indices.tolist(), values=e.values.tolist())
-                    for e in self._sparse.embed(texts)]
+                    for e in self._sparse.embed(texts, batch_size=self.batch_size)]
         return await asyncio.to_thread(run)
 
     async def sparse_query(self, text: str) -> models.SparseVector:
