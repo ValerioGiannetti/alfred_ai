@@ -256,6 +256,13 @@ async def build_services():
         svc.device_control = device_mod.DeviceControl(svc.hub, store, fcm=fcm, google=google if gcfg.enabled else None,
                                                       default_tz=settings.timezone)
         device_mod.configure(svc.device_control)
+        # luoghi: arrivi e partenze dai posti definiti dall'utente (places.py)
+        from alfred_agents import places as places_mod
+        svc.places = places_mod.Places(store.db, svc, contact=os.getenv("CORPUS_CONTACT", ""))
+        await svc.places.setup()
+        places_mod.configure(svc.places)
+        if svc.overview is not None:
+            svc.overview.places = svc.places
         svc.device_control.start()
         stack.push_async_callback(svc.device_control.stop)
         # Alfred può ingaggiare un esperto saltato dal router: lavora in background e risponde in chat
@@ -572,7 +579,7 @@ def create_app(services=build_services) -> FastAPI:
         except ValueError:
             raise HTTPException(status_code=400) from None
         t, payload = (body or {}).get("type"), (body or {}).get("payload")
-        if t not in (P.DEVICE_RESULT, P.DEVICE_SETTINGS) or not isinstance(payload, dict):
+        if t not in (P.DEVICE_RESULT, P.DEVICE_SETTINGS, P.PLACE_EVENT) or not isinstance(payload, dict):
             raise HTTPException(status_code=400)
         await app.state.alfred.on_device(user.id, t, payload)
         return {"ok": True}

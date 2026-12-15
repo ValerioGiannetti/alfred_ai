@@ -345,7 +345,7 @@ class AlfredService:
             await self.on_health(conn, env)
         elif t in (P.CONTACTS_RESULT, P.CONTACTS_SYNC):
             await self.on_contacts(conn, env)
-        elif t in (P.DEVICE_RESULT, P.DEVICE_SETTINGS):
+        elif t in (P.DEVICE_RESULT, P.DEVICE_SETTINGS, P.PLACE_EVENT):
             await self.on_device(conn.user.id, t, env["payload"])
         elif t == P.CHAT_FEEDBACK:
             await self.on_feedback(conn, env)
@@ -1236,17 +1236,25 @@ class AlfredService:
             await conn.send(P.envelope(P.GOOGLE_STATUS, await self.google.auth.status(conn.user.id)))
         dc = getattr(self, "device_control", None)
         if dc is not None and not str(conn.device).startswith("desktop"):
-            async def plan():   # «silenzioso durante gli impegni»: il telefono riceve il piano aggiornato
+            async def plan():   # «silenzioso durante gli impegni» e luoghi: il telefono riceve gli elenchi aggiornati
                 try:
                     if (await self.store.settings(conn.user.id)).get("dnd_meetings"):
                         await dc.push_dnd_plan(conn.user.id, force=True)
+                    places = getattr(self, "places", None)
+                    if places is not None and await places.list(conn.user.id):
+                        await places.sync_phone(conn.user.id)
                 except Exception:  # noqa: BLE001
-                    log.exception("Piano del silenzioso non inviato")
+                    log.exception("Piano del silenzioso o luoghi non inviati")
             self._spawn(plan())
 
     async def on_device(self, uid: str, t: str, payload: dict) -> None:
         """Esito di un comando al telefono (device_control.py) o impostazioni del telefono. Arriva dal WebSocket o
         da POST /device/event (app chiusa, svegliata da Firebase)."""
+        if t == P.PLACE_EVENT:
+            places = getattr(self, "places", None)
+            if places is not None and isinstance(payload, dict):
+                await places.event(uid, payload)
+            return
         dc = getattr(self, "device_control", None)
         if dc is None:
             return

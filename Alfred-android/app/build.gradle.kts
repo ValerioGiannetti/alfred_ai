@@ -104,6 +104,8 @@ dependencies {
     // Firebase Cloud Messaging (push)
     implementation(platform("com.google.firebase:firebase-bom:33.6.0"))
     implementation("com.google.firebase:firebase-messaging")
+    // luoghi (places/PlaceFences.kt): geofencing di Google Play, segue i luoghi consumando pochissima batteria
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 
     // Scanner del cibo: fotocamera live + riconoscimento sul telefono
     val camerax = "1.4.0"

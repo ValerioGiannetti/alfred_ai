@@ -54,7 +54,7 @@ class DeviceControl:
     def _phones(self, uid: str) -> list:
         return [c for c in self.hub.conns.get(uid, ()) if c.open and not str(c.device).startswith("desktop")]
 
-    async def send(self, uid: str, cmd: str, args: dict) -> dict:
+    async def send(self, uid: str, cmd: str, args: dict, timeout_s: float | None = None) -> dict:
         """Esito: {"status": done|failed|queued|offline, "message", "data"}."""
         req = uuid.uuid4().hex
         phones = self._phones(uid)
@@ -67,7 +67,7 @@ class DeviceControl:
                     sent |= await c.send(P.envelope(P.DEVICE_COMMAND, {"reqId": req, "cmd": cmd, "args": args}))
                 if sent:
                     try:
-                        p = await asyncio.wait_for(fut, self.timeout_s)
+                        p = await asyncio.wait_for(fut, timeout_s or self.timeout_s)
                         return {"status": "done" if p.get("ok") else "failed", "message": p.get("message") or "",
                                 "data": p.get("data")}
                     except asyncio.TimeoutError:

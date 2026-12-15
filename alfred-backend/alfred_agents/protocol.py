@@ -145,3 +145,4 @@ CONTACTS_SYNC = "contacts.sync"            # app → server: {birthdays: [{name,
 DEVICE_COMMAND = "device.command"          # server → app Android: {reqId, cmd, args}
 DEVICE_RESULT = "device.result"            # app → server: {reqId, ok, message, data}  (anche via POST /device/event)
 DEVICE_SETTINGS = "device.settings"        # app → server: {dndMeetings: bool}
+PLACE_EVENT = "place.event"                # app → server: {placeId, transition: enter|exit} (places.py)

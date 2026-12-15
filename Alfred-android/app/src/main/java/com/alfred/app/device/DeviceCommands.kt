@@ -78,6 +78,24 @@ object DeviceCommands {
                 val (ok, msg) = DndControl.set(ctx, on, (args["minutes"] as? JsonPrimitive)?.intOrNull)
                 DeviceResult(reqId, ok, msg)
             }
+            "places.set" -> {
+                val fences = args["places"]?.let {
+                    runCatching {
+                        AlfredJson.decodeFromJsonElement(ListSerializer(com.alfred.app.places.PlaceFence.serializer()), it)
+                    }.getOrNull()
+                } ?: emptyList()
+                val (ok, msg) = com.alfred.app.places.PlaceFences.set(ctx, fences)
+                DeviceResult(reqId, ok, msg)
+            }
+            "location.now" -> {
+                val loc = com.alfred.app.places.PlaceFences.currentLocation(ctx)
+                if (loc == null) DeviceResult(reqId, false,
+                    if (!com.alfred.app.places.PlaceFences.fine(ctx)) "manca il permesso della posizione precisa"
+                    else "posizione non disponibile (GPS spento o nessun segnale)")
+                else DeviceResult(reqId, true, data = buildJsonObject {
+                    put("lat", loc.latitude); put("lng", loc.longitude); put("accuracy", loc.accuracy.toDouble())
+                })
+            }
             "dnd.plan" -> {
                 val ws = args["windows"]?.let {
                     runCatching { AlfredJson.decodeFromJsonElement(ListSerializer(DndWindow.serializer()), it) }
@@ -94,13 +112,17 @@ object DeviceCommands {
     }
 
     /** App chiusa (comando arrivato da Firebase): l'esito va al server con POST /device/event. */
-    suspend fun postResult(ctx: Context, res: DeviceResult) {
+    suspend fun postResult(ctx: Context, res: DeviceResult) =
+        postEvent(ctx, "device.result", AlfredJson.encodeToJsonElement(DeviceResult.serializer(), res))
+
+    /** Un messaggio al server anche ad app chiusa: POST /device/event {type, payload}. */
+    suspend fun postEvent(ctx: Context, type: String, payload: JsonElement) {
         val s = (ctx.applicationContext as AlfredApp).container.settings.settings.first()
         val base = ModelFiles.base(s.serverUrl) ?: return
         if (s.authToken.isEmpty()) return
         val body = buildJsonObject {
-            put("type", "device.result")
-            put("payload", AlfredJson.encodeToJsonElement(DeviceResult.serializer(), res))
+            put("type", type)
+            put("payload", payload)
         }.toString().toRequestBody("application/json".toMediaType())
         runCatching {
             http.newCall(Request.Builder().url("$base/device/event").post(body)
