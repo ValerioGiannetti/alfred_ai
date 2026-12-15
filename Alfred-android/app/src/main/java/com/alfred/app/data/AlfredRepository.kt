@@ -15,6 +15,7 @@ import com.alfred.app.net.Envelope
 import com.alfred.app.net.ErrorPayload
 import com.alfred.app.net.DetectedLabel
 import com.alfred.app.net.FoodAnalyze
+import com.alfred.app.net.FoodItem
 import com.alfred.app.net.FoodResult
 import com.alfred.app.net.MsgType
 import com.alfred.app.net.PlanConfirm
@@ -946,7 +947,31 @@ class AlfredRepository(
         }
     }
 
-    fun analyzeFood(jpeg: ByteArray, mealHint: String?, plannedKcal: Int?, detected: List<DetectedLabel> = emptyList()) {
+    /** Un solo alimento corretto o aggiunto a mano («pane 50 g»): risposta a parte, non tocca l'analisi in corso. */
+    private val foodLookups = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<FoodResult>>()
+
+    suspend fun lookupFoodItem(text: String): List<FoodItem>? {
+        if (socket.state.value != ConnectionState.CONNECTED) return null
+        val requestId = UUID.randomUUID().toString()
+        val wait = kotlinx.coroutines.CompletableDeferred<FoodResult>()
+        foodLookups[requestId] = wait
+        try {
+            if (!socket.send(Envelope.of(MsgType.FOOD_ANALYZE, FoodAnalyze(text = text.trim()), requestId))) return null
+            return kotlinx.coroutines.withTimeoutOrNull(FOOD_TIMEOUT_MS) { wait.await() }?.items
+        } finally {
+            foodLookups.remove(requestId)
+        }
+    }
+
+    /** Il server ricorda la correzione e la usa nelle foto successive (alfred_food/corrections.py). */
+    fun sendFoodCorrection(wrong: String, right: String) {
+        if (wrong.isNotBlank() && right.isNotBlank() && !wrong.equals(right, ignoreCase = true)) {
+            socket.send(Envelope.of(MsgType.FOOD_CORRECTION, com.alfred.app.net.FoodCorrection(wrong.trim(), right.trim())))
+        }
+    }
+
+    fun analyzeFood(jpeg: ByteArray, mealHint: String?, plannedKcal: Int?, detected: List<DetectedLabel> = emptyList(),
+                    correction: String? = null) {
         if (socket.state.value != ConnectionState.CONNECTED) {
             _food.value = FoodAnalysis.Failed("Serve la connessione al server per analizzare la foto")
             return
@@ -954,7 +979,9 @@ class AlfredRepository(
         val requestId = UUID.randomUUID().toString()
         val image = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
         _food.value = FoodAnalysis.Analyzing(requestId)
-        socket.send(Envelope.of(MsgType.FOOD_ANALYZE, FoodAnalyze(image, mealHint = mealHint, plannedKcal = plannedKcal, detected = detected.take(5)), requestId))
+        // con la correzione («è una carbonara») il server rianalizza la STESSA foto seguendo l'indicazione
+        socket.send(Envelope.of(MsgType.FOOD_ANALYZE, FoodAnalyze(image, text = correction?.trim()?.takeIf { it.isNotEmpty() },
+            mealHint = mealHint, plannedKcal = plannedKcal, detected = detected.take(5)), requestId))
         foodTimeout?.cancel()
         foodTimeout = scope.launch {
             delay(FOOD_TIMEOUT_MS)
@@ -1264,6 +1291,7 @@ class AlfredRepository(
             }
 
             MsgType.FOOD_RESULT -> env.decodePayload<FoodResult>()?.let { r ->
+                foodLookups[r.requestId]?.let { it.complete(r); return@let }
                 val current = _food.value
                 if (current is FoodAnalysis.Analyzing && current.requestId == r.requestId) {
                     foodTimeout?.cancel()

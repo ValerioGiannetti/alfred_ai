@@ -256,6 +256,10 @@ async def build_services():
         svc.device_control = device_mod.DeviceControl(svc.hub, store, fcm=fcm, google=google if gcfg.enabled else None,
                                                       default_tz=settings.timezone)
         device_mod.configure(svc.device_control)
+        # correzioni al riconoscimento del cibo, passate alle analisi successive (alfred_food/corrections.py)
+        from alfred_food.corrections import FoodCorrections
+        svc.food_corrections = FoodCorrections(store.db)
+        await svc.food_corrections.setup()
         # luoghi: arrivi e partenze dai posti definiti dall'utente (places.py)
         from alfred_agents import places as places_mod
         svc.places = places_mod.Places(store.db, svc, contact=os.getenv("CORPUS_CONTACT", ""))

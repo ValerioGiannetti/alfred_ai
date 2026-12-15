@@ -2,6 +2,7 @@ package com.alfred.app.ui.food
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import com.alfred.app.ui.theme.OrangeDark
 import com.alfred.app.ui.theme.OrangeSoft
 import com.alfred.app.ui.theme.TextSecondary
 import java.time.LocalTime
+import kotlinx.coroutines.launch
 
 /**
  * Dopo lo scanner: foto + cibi riconosciuti sul telefono, poi le calorie calcolate dall'agent.
@@ -78,11 +80,24 @@ fun FoodResultSheet(
     onDismiss: () -> Unit,
     /** Pasto scritto a mano (senza foto): la descrizione dell'utente. */
     description: String? = null,
+    /** «Non è giusto? Dimmi cos'è»: rianalizza (la stessa foto) seguendo l'indicazione dell'utente. */
+    onCorrect: (String) -> Unit = {},
+    /** Un alimento rinominato o aggiunto a mano («pane 50 g»): stima dal server, senza toccare il resto. */
+    onLookup: suspend (String) -> List<FoodItem>? = { null },
+    /** «riso» → «risotto ai funghi»: il server se lo ricorda per le foto successive. */
+    onCorrection: (String, String) -> Unit = { _, _ -> },
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var linked by remember { mutableStateOf(suggestMeal(todayMeals)) }
     var excluded by remember(analysis) { mutableStateOf(setOf<Int>()) }
     var manualKcal by remember { mutableStateOf("") }
+    // gli alimenti si possono correggere: si parte da quelli riconosciuti
+    var items by remember(analysis) { mutableStateOf((analysis as? FoodAnalysis.Done)?.result?.items.orEmpty()) }
+    var editing by remember { mutableStateOf<Int?>(null) }        // indice, oppure -1 = nuovo alimento
+    var busy by remember { mutableStateOf(false) }
+    var fixText by remember(analysis) { mutableStateOf("") }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var lookupError by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = Color.White) {
         Column(
@@ -136,6 +151,10 @@ fun FoodResultSheet(
                         OutlinedButton(onClick = onRetry) { Text("Riprova", color = Orange) }
                     }
                     Spacer(Modifier.height(12.dp))
+                    CorrectBox(fixText, { fixText = it }, "Dimmi cos'è (es. «carbonara, porzione piccola»)") {
+                        onCorrect(fixText)
+                    }
+                    Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = manualKcal,
                         onValueChange = { manualKcal = it.filter(Char::isDigit).take(4) },
@@ -147,13 +166,17 @@ fun FoodResultSheet(
 
                 is FoodAnalysis.Done -> {
                     val r = analysis.result
-                    r.items.forEachIndexed { i, item ->
-                        FoodRow(item, included = i !in excluded) {
+                    items.forEachIndexed { i, item ->
+                        FoodRow(item, included = i !in excluded, onEdit = { editing = i }) {
                             excluded = if (i in excluded) excluded - i else excluded + i
                         }
                         HorizontalDivider(color = Divider)
                     }
-                    val kept = r.items.filterIndexed { i, _ -> i !in excluded }
+                    androidx.compose.material3.TextButton(onClick = { editing = -1 }, enabled = !busy) {
+                        Text(if (busy) "Calcolo…" else "+ Aggiungi alimento", color = Orange)
+                    }
+                    lookupError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Danger) }
+                    val kept = items.filterIndexed { i, _ -> i !in excluded }
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text("Totale", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -166,6 +189,12 @@ fun FoodResultSheet(
                     r.notes?.let {
                         Spacer(Modifier.height(8.dp))
                         Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    CorrectBox(fixText, { fixText = it }, "Non è giusto? Dimmi cos'è") {
+                        // il piatto riconosciuto era sbagliato: il server se lo ricorda per le prossime foto
+                        if (capture != null) items.firstOrNull()?.let { onCorrection(it.name, fixText) }
+                        onCorrect(fixText)
                     }
                 }
             }
@@ -193,7 +222,7 @@ fun FoodResultSheet(
 
             Spacer(Modifier.height(20.dp))
             val done = analysis as? FoodAnalysis.Done
-            val kept = done?.result?.items?.filterIndexed { i, _ -> i !in excluded }.orEmpty()
+            val kept = if (done != null) items.filterIndexed { i, _ -> i !in excluded } else emptyList()
             val kcal = if (done != null) kept.sumOf { it.kcal } else manualKcal.toIntOrNull() ?: 0
             Button(
                 onClick = {
@@ -209,10 +238,84 @@ fun FoodResultSheet(
             ) { Text(if (kcal > 0) "Registra pasto · $kcal kcal" else "Registra pasto", fontWeight = FontWeight.SemiBold) }
         }
     }
+    editing?.let { idx ->
+        val current = items.getOrNull(idx)
+        FoodEditDialog(current, onDismiss = { editing = null }) { name, g ->
+            editing = null
+            if (current != null && name.equals(current.name, ignoreCase = true)) {
+                // stesso alimento, grammi diversi: ricalcolo in proporzione, senza server
+                if (g != null) items = items.toMutableList().also { it[idx] = current.scaledTo(g) }
+                return@FoodEditDialog
+            }
+            busy = true
+            scope.launch {
+                val found = onLookup(name + (g?.let { " $it g" } ?: ""))
+                busy = false
+                if (found.isNullOrEmpty()) {
+                    lookupError = "Non riesco a stimare «$name»: riprova o controlla la connessione"
+                    return@launch
+                }
+                lookupError = null
+                val fixed = listOf(found.first().copy(name = name.replaceFirstChar { it.titlecase() })) + found.drop(1)
+                items = if (current == null) items + fixed
+                        else items.toMutableList().also { it.removeAt(idx); it.addAll(idx, fixed) }
+                if (current != null) onCorrection(current.name, name)
+            }
+        }
+    }
+}
+
+/** Campo «Dimmi cos'è» + pulsante: rianalizza seguendo l'indicazione (anche dettata con il microfono della tastiera). */
+@Composable
+private fun CorrectBox(value: String, onChange: (String) -> Unit, label: String, onSend: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = value, onValueChange = { onChange(it.take(200)) }, label = { Text(label) },
+            singleLine = true, modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(onClick = onSend, enabled = value.isNotBlank()) { Text("Rianalizza", color = Orange) }
+    }
+}
+
+/** Correzione di un alimento: nome e grammi. Solo i grammi → ricalcolo in proporzione; nome nuovo → stima dal server. */
+@Composable
+internal fun FoodEditDialog(item: FoodItem?, onDismiss: () -> Unit, onDone: (name: String, grams: Int?) -> Unit) {
+    var name by remember { mutableStateOf(item?.name.orEmpty()) }
+    var grams by remember { mutableStateOf(item?.grams?.toString().orEmpty()) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (item == null) "Aggiungi alimento" else "Correggi alimento") },
+        text = {
+            Column {
+                OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("Cos'è") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = grams, onValueChange = { grams = it.filter(Char::isDigit).take(4) },
+                    label = { Text("Grammi (vuoto = porzione tipica)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { onDone(name.trim(), grams.toIntOrNull()) },
+                enabled = name.isNotBlank()) { Text("OK", color = Orange) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
+/** Stesso alimento, grammi diversi: kcal e macro in proporzione. */
+internal fun FoodItem.scaledTo(g: Int): FoodItem {
+    val old = grams ?: return copy(grams = g)
+    if (old <= 0) return copy(grams = g)
+    val f = g.toFloat() / old
+    return copy(grams = g, kcal = (kcal * f).toInt(), protein = protein?.times(f), carbs = carbs?.times(f),
+        fat = fat?.times(f))
 }
 
 @Composable
-private fun FoodRow(item: FoodItem, included: Boolean, onToggle: () -> Unit) {
+private fun FoodRow(item: FoodItem, included: Boolean, onEdit: () -> Unit, onToggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
             Icon(
@@ -222,8 +325,8 @@ private fun FoodRow(item: FoodItem, included: Boolean, onToggle: () -> Unit) {
             )
         }
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(item.name, style = MaterialTheme.typography.bodyLarge, color = if (included) Color.Unspecified else TextSecondary)
+        Column(Modifier.weight(1f).clickable(onClick = onEdit)) {
+            Text(item.name + "  ✏️", style = MaterialTheme.typography.bodyLarge, color = if (included) Color.Unspecified else TextSecondary)
             Text(
                 listOfNotNull(
                     item.grams?.let { "$it g" },

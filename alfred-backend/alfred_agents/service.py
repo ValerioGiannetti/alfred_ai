@@ -319,7 +319,7 @@ class AlfredService:
             await self.store.log_event(conn.user.id, "meal.log", p, "nutrition", p.get("ts"))
         elif t == P.WORKOUT_SESSION:
             self._spawn(self.on_workout(conn, env))
-        elif t == P.FOOD_ANALYZE:
+        elif t in (P.FOOD_ANALYZE, P.FOOD_CORRECTION):
             self._spawn(self.on_food(conn, env))
         elif t == P.USAGE_REQUEST:
             self._spawn(self.on_usage(conn, env))
@@ -2095,9 +2095,17 @@ class AlfredService:
                 "È una stima da porzioni tipiche: se le quantità erano diverse l'utente può correggerla dall'app.")
 
     async def on_food(self, conn: Connection, env: dict) -> None:
+        corr = getattr(self, "food_corrections", None)
+        if env.get("type") == P.FOOD_CORRECTION:
+            p = env.get("payload") or {}
+            if corr is not None and await corr.add(conn.user.id, p.get("wrong", ""), p.get("right", "")):
+                log.info("Cibo: correzione «%s» → «%s»", p.get("wrong"), p.get("right"))
+            return
         if self.food is None:
             await self.hub.reply(conn, P.error("Analisi delle foto non attiva sul server", "unavailable", "food"))
             return
+        if corr is not None and isinstance(env.get("payload"), dict):
+            env["payload"]["learned"] = await corr.recent(conn.user.id)
         reply = await handle_food_analyze(env, self.food)
         await self.hub.reply(conn, reply)
 
