@@ -189,3 +189,32 @@ def test_non_tocca_i_documenti_personali():
     import inspect
     src = inspect.getsource(dd)
     assert "from .documents" not in src and "import documents" not in src and "from . import documents" not in src
+
+
+async def test_cartelle_anche_senza_permesso_di_lettura(tmp_path):
+    """Con il solo permesso dei backup (drive.file) le cartelle si creano; Alfred avvisa che per leggere serve
+    ricollegare Google."""
+    from alfred_agents import assistant_tools as at
+    from alfred_google.oauth import DRIVE_SCOPE
+    drive = FakeDrive()
+    db = await aiosqlite.connect(tmp_path / "d.db")
+
+    async def has_scope(uid, s):
+        return s == DRIVE_SCOPE                       # solo backup, niente lettura
+    docs = dd.DriveDocs(db, SimpleNamespace(enabled=True, drive=drive, auth=SimpleNamespace(has_scope=has_scope)))
+    await docs.setup()
+    actions = ActionManager()
+    at.configure(google=None, actions=actions, briefing=None)
+    dd.configure(docs)
+    turn = Turn(user_id="fam_v", profile={}, user_text="crea le cartelle su drive")
+    tok = current_turn.set(turn)
+    try:
+        out = await dd.crea_cartelle_drive.ainvoke({})
+        assert "conferma" in out and "ricollegare Google" in out
+        _, res = await actions.confirm(turn.proposals[0]["payload"]["proposalId"], "fam_v", True)
+        assert ("Biblioteca", "f-Alfred") in drive.folders and "ricollega Google" in res["message"]
+        assert "ricollegare Google" in await dd.documenti_da_analizzare.ainvoke({})   # leggere: serve il permesso
+    finally:
+        current_turn.reset(tok)
+        dd.configure(None)
+        await db.close()
