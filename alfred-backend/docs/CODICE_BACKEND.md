@@ -1,5 +1,7 @@
 # Il codice del backend di Alfred
 
+> Per seguire il codice **nell'ordine in cui gira** (avvio, connessione, un messaggio dalla domanda alla risposta, chi chiama chi) vedi [`docs/PERCORSO_CODICE_BACKEND.md`](../../docs/PERCORSO_CODICE_BACKEND.md).
+
 Guida al codice del server: cosa fa ogni parte, come scorre una richiesta dall'app alla risposta, dove stanno i dati
 e come si aggiunge qualcosa di nuovo. È scritta per chi deve leggere o modificare il codice (circa 27.000 righe di
 Python, più di 390 test).
