@@ -414,6 +414,11 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .cleanup import CLEANUP_TOOLS
     from .backup import BACKUP_TOOLS
     from .contacts import CONTACT_TOOLS
+    from .drive_docs import ANALYZE_TOOLS, LIBRARY_TOOLS, MANAGE_TOOLS
+    from .business import conti_startup
+    from .goals import GOAL_TOOLS
+    BUSINESS_PROJECT_TOOLS = {"projects_list", "project_show", "project_create", "project_steps_add",
+                              "project_step_done", "project_note_save", "project_note_read", "project_status"}
     from .delegate import DELEGATE_TOOLS
     auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
     from .cad.tools import CAD_TOOLS
@@ -425,7 +430,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     tools: dict[str, list[BaseTool]] = {
         # Alfred risponde alle domande di cultura generale e attualità: con le fonti, mai a memoria
         registry.orchestrator_name: [*KNOWLEDGE_TOOLS, news_today, deep_research, site_crawl, ai_costs,
-                                     *auto_tools, *REVIEW_TOOLS, *DELEGATE_TOOLS],
+                                     *auto_tools, *REVIEW_TOOLS, *DELEGATE_TOOLS, *MANAGE_TOOLS],
         "nutritionist": [calculate_daily_macros, calculate_bmi, body_scans, meal_add, ht.recipe_card, ht.saved_recipes,
                          ht.recipe_show, _delete_tool("nutrition", "alimentare"), web_search]
                         + ([search_recipes] if _recipes else []),
@@ -445,7 +450,8 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         "istruzione": st.STUDY_TOOLS + [at.propose_calendar_event, *KNOWLEDGE_TOOLS, deep_research, site_crawl],
         # Pratiche: fonti ufficiali, scadenze (quelle di Casa), lettere inviate per email solo con conferma
         "pratiche": pw.PAPERWORK_TOOLS + [ht.home_tasks, ht.home_task_add, at.search_email, at.read_email,
-                                          at.read_attachment, at.propose_email],
+                                          at.read_attachment, at.propose_email, at.propose_calendar_event]
+                    + ANALYZE_TOOLS + MANAGE_TOOLS,
         "devops": dv.DEVOPS_TOOLS + auto_tools + REVIEW_TOOLS + CLEANUP_TOOLS + BACKUP_TOOLS,
         # Officina: progetti da costruire, con datasheet e documentazione come fonti
         # + laboratorio 3D (CAD build123d), missioni di scoperta e il calcolatore; le verifiche di resistenza vere
@@ -458,6 +464,9 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         "elettrica": ELEC_TOOLS + [web_search, deep_research, site_crawl],
         "informatica": INFO_TOOLS + [web_search, deep_research, site_crawl],
         "biochimica": BIO_TOOLS + [web_search, deep_research, site_crawl],
+        # Business: idea → mercato (fonti) → conti calcolati → cosa serve in Italia (fonti ufficiali) → progetto
+        "business": [conti_startup, ex.calc, *KNOWLEDGE_TOOLS, deep_research, site_crawl, *pw.PAPERWORK_TOOLS,
+                     *[t for t in pj.PROJECT_TOOLS if t.name in BUSINESS_PROJECT_TOOLS], *GOAL_TOOLS],
     }
     for name, skill in registry.experts.items():
         ref = make_reference_tool(skill)
@@ -469,4 +478,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     tools.setdefault(registry.orchestrator_name, []).extend(GOAL_TOOLS)
     for name in registry.experts:
         tools.setdefault(name, []).extend(GOAL_STEP_TOOLS)
+    # Biblioteca personale su Google Drive (drive_docs.py): tutti possono cercare nei documenti dell'utente
+    for name in [registry.orchestrator_name, *registry.experts]:
+        tools.setdefault(name, []).extend(LIBRARY_TOOLS)
     return tools
