@@ -280,6 +280,7 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun setGreeting(on: Boolean) = viewModelScope.launch { c.settings.setGreeting(on) }
     fun setAddressAs(value: String) = viewModelScope.launch { c.settings.setAddressAs(value) }
     fun setFollowUp(on: Boolean) = viewModelScope.launch { c.settings.setFollowUp(on) }
+    fun setBargeIn(on: Boolean) = viewModelScope.launch { c.settings.setBargeIn(on) }
     fun setCloudStt(on: Boolean) = viewModelScope.launch { c.settings.setCloudStt(on) }
     fun setCloudTts(on: Boolean, voice: String?) = viewModelScope.launch { c.settings.setCloudTts(on, voice) }
 
