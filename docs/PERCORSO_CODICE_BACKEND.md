@@ -135,6 +135,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 35b1 | `svc.photo = PhotoReader()`, `drive_docs.photo = svc.photo` | `photo.py`: foto in chat descritte dal modello di visione e PDF scansionati letti pagina per pagina ([FOTO_IN_CHAT.md](FOTO_IN_CHAT.md)) |
 | 35b3 | `svc.week_planner = WeekPlanner(svc)` + `start()` | `week_planner.py`: la domenica sera la proposta della settimana (allenamenti negli spazi liberi, pasti, spesa), approvazione con un tocco ([PIANO_SETTIMANA.md](PIANO_SETTIMANA.md)) |
 | 35b4 | `svc.subscriptions = Subscriptions(store.db, store, google, finance, extractor=brain.structured(...))` + `start()` | `subscriptions.py`: abbonamenti e bollette da ricevute email (solo se accese) e app di finanza; avvisi prima dei rinnovi ([ABBONAMENTI.md](ABBONAMENTI.md)) |
+| 35b5 | `svc.app_notifications = AppNotifications(store.db, svc, extractor=brain.structured(MessageIntent))` | `app_notifications.py`: notifiche delle altre app già riconosciute dal telefono. Pacchi (stato, regola `package.update`), spese (importo ed esercente), messaggi con un impegno → card evento o sveglia. Il testo dei messaggi non si salva ([NOTIFICHE_APP.md](NOTIFICHE_APP.md)) |
 | 35b2 | `svc.food_corrections = FoodCorrections(store.db)` | `alfred_food/corrections.py`: correzioni al riconoscimento del cibo, passate alle foto successive |
 | 35c | `svc.places = Places(store.db, svc)`, `svc.overview.places = svc.places` | `places.py`: luoghi dell'utente, arrivi e partenze dal telefono, regole `place.enter`/`place.exit` e avvisi già pronti; il quadro sa dove sei ([LUOGHI.md](LUOGHI.md)) |
 | 36 | `delegate_mod.configure(svc.delegate, …)` | il tool `ingaggia_esperto` chiamerà `svc.delegate` (sezione 8) |
@@ -217,7 +218,7 @@ Le voci principali:
 | `study.*`, `projects.*`, `documents.*`, `trip.*` | `on_study`, `on_projects`, … | schermate dell'app |
 | `goals.*`, `autonomy.*` | `on_goals`, `on_autonomy` | obiettivi, autorizzazioni, regole |
 | `health.sync`, `contacts.*` | `on_health`, `on_contacts` | dati dal telefono |
-| `device.result`, `device.settings`, `place.event` | `on_device` (→ `Places.event` per i luoghi) | esito di un comando al telefono (sveglia, timer, «Non disturbare»), impostazioni del telefono |
+| `device.result`, `device.settings`, `place.event`, `app.notification` | `on_device` (→ `Places.event` per i luoghi, → `AppNotifications.handle` per le notifiche delle altre app) | esito di un comando al telefono (sveglia, timer, «Non disturbare»), impostazioni del telefono |
 | `device.register` | `store.register_device` | token FCM per le push |
 | `chat.history` | `on_chat_history` | cronologia all'apertura dell'app |
 | `food.analyze`, `food.correction`, `bodyscan.*` | `on_food`, `on_bodyscan` | foto del cibo (con la correzione dell'utente e le correzioni passate, [CORREZIONI_CIBO.md](CORREZIONI_CIBO.md)) e scansione del corpo |
@@ -622,7 +623,7 @@ Sono in `create_app`. Tutti, tranne `/health` e `/oauth/...`, chiedono `Authoriz
 | `GET /app/android/latest.json`, `/app/android/alfred.apk` | aggiornamento automatico dell'app |
 | `GET /files/cad/…`, `/files/pcb/…`, `/files/study/…`, `/files/body/…` | file generati: modelli 3D, schede PCB, PDF di studio, scansioni |
 | `GET /usage` | consumi AI |
-| `POST /device/event` | il telefono con l'app chiusa manda l'esito di un comando, le impostazioni o un arrivo/uscita da un luogo (`place.event`) → `svc.on_device` |
+| `POST /device/event` | il telefono con l'app chiusa manda l'esito di un comando, le impostazioni un arrivo/uscita da un luogo (`place.event`) o una notifica di un'altra app già riconosciuta (`app.notification`) → `svc.on_device` |
 | `WS /ws/agent` | la chat e tutto il resto (sezione 3) |
 
 ---

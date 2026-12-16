@@ -145,5 +145,7 @@ CONTACTS_SYNC = "contacts.sync"            # app → server: {birthdays: [{name,
 DEVICE_COMMAND = "device.command"          # server → app Android: {reqId, cmd, args}
 DEVICE_RESULT = "device.result"            # app → server: {reqId, ok, message, data}  (anche via POST /device/event)
 DEVICE_SETTINGS = "device.settings"        # app → server: {dndMeetings: bool}
+APP_NOTIFICATION = "app.notification"      # app → server: notifica di un'altra app già riconosciuta sul telefono
+                                           # {kind: package|expense|message, …} (app_notifications.py)
 PLACE_EVENT = "place.event"                # app → server: {placeId, transition: enter|exit} (places.py)
 FOOD_CORRECTION = "food.correction"        # app → server: {wrong, right} (alfred_food/corrections.py)
