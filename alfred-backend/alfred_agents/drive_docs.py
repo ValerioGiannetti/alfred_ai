@@ -84,6 +84,7 @@ class DriveDocs:
         self.clock = clock
         self._task: asyncio.Task | None = None
         self._locks: dict[str, asyncio.Lock] = {}
+        self.photo = None          # PhotoReader (photo.py): legge i PDF scansionati, collegato in rest_new
 
     @property
     def searchable(self) -> bool:
@@ -127,7 +128,19 @@ class DriveDocs:
     async def read(self, uid: str, f: dict) -> tuple[str, str]:
         """Testo completo di un file di Drive (fino a ~400 pagine). AttachmentError/ValueError con il motivo."""
         data, mime, name = await self.google.drive.download(uid, f, MAX_BYTES)
-        return extract_text(name, mime, data, None, max_chars=MAX_CHARS, max_pages=MAX_PAGES, max_bytes=MAX_BYTES)
+        try:
+            return extract_text(name, mime, data, None, max_chars=MAX_CHARS, max_pages=MAX_PAGES, max_bytes=MAX_BYTES)
+        except AttachmentError as e:
+            # PDF scansionato: le pagine le legge il modello di visione (photo.py), se attivo
+            if "scansione" not in str(e) or self.photo is None:
+                raise
+            from .photo import PhotoError
+            try:
+                text, n, total = await self.photo.ocr_pdf(data)
+            except (PhotoError, Exception) as ocr_err:  # noqa: BLE001 — PDF rovinato, modello giù
+                raise AttachmentError(f"PDF scansionato non letto ({ocr_err})") from ocr_err
+            more = f", solo le prime {n} di {total}" if total > n else ""
+            return text, f"PDF scansionato, letto con il riconoscimento del testo ({n} pagine{more})"
 
     # ---------------------------------------------------------------- Biblioteca: indicizzazione
     async def sync_user(self, uid: str) -> dict:

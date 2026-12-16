@@ -392,7 +392,8 @@ class AlfredService:
         msg_id = env.get("id")
         if ack and msg_id:
             await conn.send(P.envelope(P.CHAT_ACK, {"id": msg_id}))
-        if not text:
+        image = p.get("image") if isinstance(p.get("image"), str) else None     # foto in chat (photo.py)
+        if not text and not image:
             return
         user = conn.user
         if msg_id:
@@ -402,6 +403,23 @@ class AlfredService:
             self.seen[user.id].append(msg_id)
         async with self.user_locks[user.id]:
             await conn.send(P.envelope(P.CHAT_TYPING, {"typing": True, "agent": self.registry.orchestrator.label}))
+            if image:
+                # la foto la guarda il modello di visione; da qui in poi è un messaggio normale con la descrizione
+                from .photo import PhotoError, attach_description
+                reader = getattr(self, "photo", None)
+                try:
+                    if reader is None:
+                        raise PhotoError("lettura delle foto non attiva sul server")
+                    desc = await reader.describe(image, str(p.get("mime") or "image/jpeg"),
+                                                 text or "Cos'è questo?")
+                except PhotoError as e:
+                    log.warning("Foto di %s non letta: %s", user.id, e)
+                    await self.hub.reply(conn, P.envelope(P.CHAT_REPLY, {
+                        "text": f"Non riesco a guardare la foto adesso ({e}). Riprova tra poco o descrivimela.",
+                        "agent": self.registry.orchestrator.label, "replyTo": msg_id}))
+                    await conn.send(P.envelope(P.CHAT_TYPING, {"typing": False}))
+                    return
+                text = attach_description(text, desc)
             try:
                 if self.traces is not None:   # "no, intendevo…": la risposta di prima non andava
                     await self.traces.mark_correction(conn.user.id, text)
@@ -1999,6 +2017,8 @@ class AlfredService:
         for i, m in enumerate(shown):
             text = m.content
             mine = isinstance(m, HumanMessage)
+            if mine and "\n\n[Foto allegata dall'utente." in text:   # nella chat si vede la domanda, non la descrizione
+                text = text.split("\n\n[Foto allegata dall'utente.", 1)[0] + "\n📷 Foto"
             name = getattr(m, "name", None) or "alfred"
             agent = None if mine else (self.registry.label(name) if name in self.registry.experts else "Alfred")
             out.append({"id": m.id or f"h{i}", "fromMe": mine, "text": text, "agent": agent,

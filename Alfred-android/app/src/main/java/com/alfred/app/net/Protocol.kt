@@ -190,6 +190,9 @@ inline fun <reified T> Envelope.decodePayload(): T? =
 @Serializable
 data class ChatPayload(
     val text: String,
+    /** Foto allegata (JPEG in base64): «cos'è questo?». La guarda il modello di visione (backend photo.py). */
+    val image: String? = null,
+    val mime: String? = null,
     /** "text" | "voice" */
     val source: String = "text",
     /** Agent che risponde (es. "nutrizionista"), opzionale. */
