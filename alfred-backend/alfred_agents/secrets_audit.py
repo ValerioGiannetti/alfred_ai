@@ -21,13 +21,14 @@ import time
 # chiavi che Alfred legge dall'ambiente (i nomi, non i valori)
 SECRET_NAMES = (
     "GROQ_API_KEY", "GOOGLE_CLIENT_SECRET", "ALFRED_SECRET_KEY", "QDRANT_API_KEY", "TAVILY_API_KEY",
-    "GOOGLE_PLACES_API_KEY", "TICKETMASTER_API_KEY", "SPOONACULAR_API_KEY", "USDA_API_KEY", "SERPAPI_API_KEY",
+    "GOOGLE_PLACES_API_KEY", "GOOGLE_MAPS_API_KEY", "TICKETMASTER_API_KEY", "SPOONACULAR_API_KEY", "USDA_API_KEY", "SERPAPI_API_KEY",
     "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GITHUB_TOKEN", "FINANCE_API_TOKEN", "LOCAL_LLM_KEY", "BODY_GPU_TOKEN",
 )
 LABELS = {
     "GROQ_API_KEY": "Groq", "GOOGLE_CLIENT_SECRET": "Google OAuth (client secret)",
     "ALFRED_SECRET_KEY": "chiave di cifratura dei token Google", "QDRANT_API_KEY": "Qdrant",
-    "TAVILY_API_KEY": "Tavily", "GOOGLE_PLACES_API_KEY": "Google Places", "TICKETMASTER_API_KEY": "Ticketmaster",
+    "TAVILY_API_KEY": "Tavily", "GOOGLE_PLACES_API_KEY": "Google Places",
+    "GOOGLE_MAPS_API_KEY": "Google Routes (esci adesso)", "TICKETMASTER_API_KEY": "Ticketmaster",
     "SPOONACULAR_API_KEY": "Spoonacular", "USDA_API_KEY": "USDA", "SERPAPI_API_KEY": "SerpAPI",
     "GEMINI_API_KEY": "Gemini", "ANTHROPIC_API_KEY": "Anthropic", "GITHUB_TOKEN": "GitHub",
     "FINANCE_API_TOKEN": "app di finanza", "LOCAL_LLM_KEY": "endpoint dei modelli (RunPod)",

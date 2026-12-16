@@ -6,7 +6,8 @@ Come funziona (tutto CODICE, nessun modello):
 - il luogo dell'impegno diventa coordinate con Nominatim (places.geocode), una volta, poi resta in cache;
 - da dove parti: il luogo segnato in cui sei (place_state). Se non sei in nessun luogo, nelle 2 ore prima chiede
   la posizione al telefono (comando `location.now`), al massimo 3 volte per impegno;
-- tempo di viaggio: Google Routes API con il traffico se c'è `GOOGLE_MAPS_API_KEY`, altrimenti OSRM gratuito
+- tempo di viaggio: Google Routes API con il traffico se c'è `GOOGLE_MAPS_API_KEY` (o, in mancanza, la
+  `GOOGLE_PLACES_API_KEY` del concierge), altrimenti OSRM gratuito
   (senza traffico) con il 25% di margine. A piedi senza Google: 5 km/h in linea d'aria × 1,3;
 - avvisi: «tra 10 minuti esci» e «esci adesso», con il pulsante Naviga (Google Maps). Se 5 minuti dopo sei ancora
   nello stesso luogo: «sei in ritardo», con la proposta di avvisare chi ti aspetta (il messaggio passa dalla card).
@@ -53,6 +54,12 @@ LATE_MIN = 5
 NEAR_M = 300                # già lì
 
 
+def maps_key() -> str:
+    """La chiave per Google Routes: `GOOGLE_MAPS_API_KEY`, altrimenti la stessa del concierge
+    (`GOOGLE_PLACES_API_KEY`, stesso progetto Google Cloud con la Routes API abilitata)."""
+    return os.getenv("GOOGLE_MAPS_API_KEY") or os.getenv("GOOGLE_PLACES_API_KEY") or ""
+
+
 def distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
     la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
@@ -89,7 +96,7 @@ class Travel:
     """Minuti di viaggio tra due punti. Google Routes (traffico) se c'è la chiave, altrimenti OSRM."""
 
     def __init__(self, key: str | None = None, http: httpx.AsyncClient | None = None):
-        self.key = key if key is not None else os.getenv("GOOGLE_MAPS_API_KEY", "")
+        self.key = key if key is not None else maps_key()
         self.http = http
         self._cache: dict[tuple, tuple[float, tuple[int, str]]] = {}
 

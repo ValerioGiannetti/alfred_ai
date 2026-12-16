@@ -137,7 +137,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 35b4 | `svc.subscriptions = Subscriptions(store.db, store, google, finance, extractor=brain.structured(...))` + `start()` | `subscriptions.py`: abbonamenti e bollette da ricevute email (solo se accese) e app di finanza; avvisi prima dei rinnovi ([ABBONAMENTI.md](ABBONAMENTI.md)) |
 | 35b2 | `svc.food_corrections = FoodCorrections(store.db)` | `alfred_food/corrections.py`: correzioni al riconoscimento del cibo, passate alle foto successive |
 | 35c | `svc.places = Places(store.db, svc)`, `svc.overview.places = svc.places` | `places.py`: luoghi dell'utente, arrivi e partenze dal telefono, regole `place.enter`/`place.exit` e avvisi già pronti; il quadro sa dove sei ([LUOGHI.md](LUOGHI.md)) |
-| 35d | `svc.leave_by = LeaveBy(svc)` + `start()` | `leave_by.py`: «esci adesso». Prossimo impegno con un luogo → tempo di viaggio (Google Routes con traffico se c'è `GOOGLE_MAPS_API_KEY`, altrimenti OSRM) → avvisi «tra poco», «esci adesso» con Naviga, «sei in ritardo»; evento delle regole `leave.time` ([ESCI_ADESSO.md](ESCI_ADESSO.md)) |
+| 35d | `svc.leave_by = LeaveBy(svc)` + `start()` | `leave_by.py`: «esci adesso». Prossimo impegno con un luogo → tempo di viaggio (Google Routes con traffico se c'è `GOOGLE_MAPS_API_KEY` o, in mancanza, `GOOGLE_PLACES_API_KEY`; altrimenti OSRM) → avvisi «tra poco», «esci adesso» con Naviga, «sei in ritardo»; evento delle regole `leave.time` ([ESCI_ADESSO.md](ESCI_ADESSO.md)) |
 | 36 | `delegate_mod.configure(svc.delegate, …)` | il tool `ingaggia_esperto` chiamerà `svc.delegate` (sezione 8) |
 | 37 | `research_mod.configure(ResearchRunner(…))` | ricerche approfondite in background |
 | 38 | `usage_mod.METER.setup(store.db)` | contatore di token e costi |

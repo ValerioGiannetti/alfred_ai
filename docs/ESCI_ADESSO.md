@@ -56,7 +56,9 @@ Esempio: «quando devo uscire per la palestra, metti il telefono in silenzioso»
 
 1. Google Cloud Console → **Routes API** abilitata, con la fatturazione collegata. Sulla chiave, in
    «Limitazioni API», lasciare solo Routes API.
-2. `.env` di `/opt/alfred_ai`: `GOOGLE_MAPS_API_KEY=…`, poi riavviare `alfred`.
+2. `.env` di `/opt/alfred_ai`: basta la `GOOGLE_PLACES_API_KEY` del concierge, se la Routes API è abilitata nello
+   stesso progetto e la chiave la permette. Una chiave diversa va in `GOOGLE_MAPS_API_KEY`, che ha la precedenza.
+   Poi riavviare `alfred`.
 
 Senza la chiave funziona lo stesso, con OSRM (senza traffico e senza mezzi pubblici veri).
 
