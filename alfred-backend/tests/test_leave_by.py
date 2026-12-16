@@ -172,3 +172,14 @@ def test_tick_sends_leave_now_once_with_navigation(monkeypatch):
     assert chat["link"]["label"] == "Naviga"
     assert asyncio.run(leave.tick()) == 0              # non si ripete
     assert svc.store.st["fam_u1"]["leave_sent"]["e1:" + start.strftime("%Y-%m-%d %H:%M")] == ["now", "soon"]
+
+
+def test_maps_key_falls_back_to_places_key(monkeypatch):
+    monkeypatch.delenv("GOOGLE_MAPS_API_KEY", raising=False)
+    monkeypatch.setenv("GOOGLE_PLACES_API_KEY", "places")
+    assert lb.Travel().key == "places"
+    monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "maps")
+    assert lb.Travel().key == "maps"
+    monkeypatch.delenv("GOOGLE_MAPS_API_KEY")
+    monkeypatch.delenv("GOOGLE_PLACES_API_KEY")
+    assert lb.Travel().key == ""
