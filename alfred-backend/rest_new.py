@@ -297,6 +297,12 @@ async def build_services():
         places_mod.configure(svc.places)
         if svc.overview is not None:
             svc.overview.places = svc.places
+        # «esci adesso»: prossimo impegno con un luogo → quando partire (leave_by.py)
+        from alfred_agents import leave_by as leave_mod
+        svc.leave_by = leave_mod.LeaveBy(svc)
+        leave_mod.configure(svc.leave_by)
+        svc.leave_by.start()
+        stack.push_async_callback(svc.leave_by.stop)
         svc.device_control.start()
         stack.push_async_callback(svc.device_control.stop)
         # Alfred può ingaggiare un esperto saltato dal router: lavora in background e risponde in chat
@@ -444,6 +450,13 @@ async def build_services():
             "problem": prob, "day": time.strftime("%Y-%m-%d")})
         svc.triggers.start()
         stack.push_async_callback(svc.triggers.stop)
+        # abitudini: quello che chiedi sempre allo stesso modo diventa una regola proposta (routine_miner.py)
+        from alfred_agents import routine_miner as routine_mod
+        svc.routine = routine_mod.RoutineMiner(store.db, svc)
+        await svc.routine.setup()
+        routine_mod.configure(svc.routine)
+        svc.routine.start()
+        stack.push_async_callback(svc.routine.stop)
         # revisione notturna degli errori (review.py): esempi al router, lezioni da approvare, collaudo
         if os.getenv("REVIEW", "on").lower() != "off" and getattr(traces, "enabled", False):
             from alfred_agents import review as review_mod

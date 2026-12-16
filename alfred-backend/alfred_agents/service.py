@@ -229,6 +229,7 @@ class AlfredService:
         self.autonomy = None         # autorizzazioni permanenti + registro (autonomy.py)
         self.triggers = None         # regole «quando… allora…» (triggers.py)
         self.review = None           # revisione notturna (review.py)
+        self.routine = None          # abitudini notate → regole proposte (routine_miner.py)
         self.body_vision = None      # async (immagini) -> dict, riusa la visione delle foto del cibo
         self.google = google
         self.actions = actions
@@ -323,7 +324,8 @@ class AlfredService:
             self._spawn(self.on_food(conn, env))
         elif t == P.USAGE_REQUEST:
             self._spawn(self.on_usage(conn, env))
-        elif t in (P.AUTONOMY_REQUEST, P.AUTONOMY_UNDO, P.AUTONOMY_RULE, P.TRIGGER_UPDATE, P.LESSON_UPDATE):
+        elif t in (P.AUTONOMY_REQUEST, P.AUTONOMY_UNDO, P.AUTONOMY_RULE, P.TRIGGER_UPDATE, P.LESSON_UPDATE,
+                   P.ROUTINE_UPDATE):
             self._spawn(self.on_autonomy(conn, env))
         elif t in (P.GOALS_REQUEST, P.GOALS_ACTION):
             self._spawn(self.on_goals(conn, env))
@@ -420,6 +422,8 @@ class AlfredService:
                     await conn.send(P.envelope(P.CHAT_TYPING, {"typing": False}))
                     return
                 text = attach_description(text, desc)
+            if not image and getattr(self, "routine", None) is not None:   # abitudini (routine_miner.py)
+                self._spawn(self.routine.record_chat(user.id, text))
             try:
                 if self.traces is not None:   # "no, intendevo…": la risposta di prima non andava
                     await self.traces.mark_correction(conn.user.id, text)
@@ -1591,6 +1595,8 @@ class AlfredService:
         if self.triggers is not None:
             d["triggers"] = await self.triggers.list(uid)
             d["triggerLog"] = await self.triggers.recent(uid)
+        if self.routine is not None:
+            d["routines"] = await self.routine.data(uid)
         if self.review is not None and (not self.review.admins or uid in self.review.admins):
             d["lessons"] = [x for x in await self.review.lessons() if x["status"] in ("proposed", "approved")]
             d["review"] = await self.review.last()
@@ -1609,6 +1615,12 @@ class AlfredService:
                 ok = await (self.autonomy.revoke(uid, rid) if p.get("delete") else
                             self.autonomy.set_enabled(uid, rid, bool(p.get("enabled"))))
                 msg = "Autorizzazione aggiornata" if ok else "Autorizzazione non trovata"
+            elif t == P.ROUTINE_UPDATE and self.routine is not None:
+                on = bool(p.get("on"))
+                await self.store.update_settings(uid, {"routine_suggest": on})
+                if not on:
+                    await self.routine.forget(uid)
+                msg = "Proposte dalle abitudini accese" if on else "Proposte dalle abitudini spente (annotazioni cancellate)"
             elif t == P.TRIGGER_UPDATE and self.triggers is not None:
                 tid = int(p["id"])
                 ok = await (self.triggers.delete(uid, tid) if p.get("delete") else

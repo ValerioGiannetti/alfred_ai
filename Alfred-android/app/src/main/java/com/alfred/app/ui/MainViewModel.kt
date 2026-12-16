@@ -119,6 +119,7 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun autonomyRule(id: Long, enabled: Boolean? = null, delete: Boolean = false) = repo.autonomyRule(id, enabled, delete)
     fun triggerUpdate(id: Long, enabled: Boolean? = null, delete: Boolean = false) = repo.triggerUpdate(id, enabled, delete)
     fun lessonUpdate(id: Long, action: String) = repo.lessonUpdate(id, action)
+    fun routineUpdate(on: Boolean) = repo.routineUpdate(on)
     fun clearAutonomyNote() = repo.clearAutonomyNote()
     val cadBuild = repo.cadBuild
     fun dismissCadBuild() = repo.dismissCadBuild()

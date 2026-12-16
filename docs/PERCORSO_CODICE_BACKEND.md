@@ -138,6 +138,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 35b5 | `svc.app_notifications = AppNotifications(store.db, svc, extractor=brain.structured(MessageIntent))` | `app_notifications.py`: notifiche delle altre app già riconosciute dal telefono. Pacchi (stato, regola `package.update`), spese (importo ed esercente), messaggi con un impegno → card evento o sveglia. Il testo dei messaggi non si salva ([NOTIFICHE_APP.md](NOTIFICHE_APP.md)) |
 | 35b2 | `svc.food_corrections = FoodCorrections(store.db)` | `alfred_food/corrections.py`: correzioni al riconoscimento del cibo, passate alle foto successive |
 | 35c | `svc.places = Places(store.db, svc)`, `svc.overview.places = svc.places` | `places.py`: luoghi dell'utente, arrivi e partenze dal telefono, regole `place.enter`/`place.exit` e avvisi già pronti; il quadro sa dove sei ([LUOGHI.md](LUOGHI.md)) |
+| 35d | `svc.leave_by = LeaveBy(svc)` + `start()` | `leave_by.py`: «esci adesso». Prossimo impegno con un luogo → tempo di viaggio (Google Routes con traffico se c'è `GOOGLE_MAPS_API_KEY`, altrimenti OSRM) → avvisi «tra poco», «esci adesso» con Naviga, «sei in ritardo»; evento delle regole `leave.time` ([ESCI_ADESSO.md](ESCI_ADESSO.md)) |
 | 36 | `delegate_mod.configure(svc.delegate, …)` | il tool `ingaggia_esperto` chiamerà `svc.delegate` (sezione 8) |
 | 37 | `research_mod.configure(ResearchRunner(…))` | ricerche approfondite in background |
 | 38 | `usage_mod.METER.setup(store.db)` | contatore di token e costi |
@@ -152,6 +153,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 47 | `svc.tts = GoogleTTS.from_env(…)` | voce di Alfred generata sul server |
 | 48 | `svc.goals`, `svc.goal_runner.start()` | obiettivi lunghi a passi |
 | 49 | `svc.triggers` + `habits.on_new = _on_new_mail` | regole «quando… allora…»; una mail nuova fa partire avviso, regole e obiettivi |
+| 49b | `svc.routine = RoutineMiner(store.db, svc)` + `start()` | `routine_miner.py`: annota i comandi al telefono e i messaggi brevi che chiedi tu (con il luogo, se appena arrivato/uscito); di notte cerca le ripetizioni e propone una regola con la card ([ABITUDINI.md](ABITUDINI.md)) |
 | 50 | `svc.review` | revisione notturna degli errori (se le tracce sono attive) |
 | 51 | `DocumentReminders`, `MonthlyScheduler`, `BriefingScheduler` | scadenze dei documenti, resoconto mensile, briefing |
 | 52 | `_plan_moves_loop` | ogni 30 min rimette a posto gli allenamenti spostati «solo per questa settimana» |
@@ -262,6 +264,8 @@ Chiamato da `handle_raw` per `chat.message`.
 4. Manda `chat.typing {typing: true, agent: "Alfred"}`.
 4b. Se il messaggio ha una **foto** (`image`), `photo.py · PhotoReader.describe` la fa descrivere al modello di
    visione e `attach_description` aggiunge la descrizione al testo. Da qui in poi è un messaggio normale.
+4c. Solo testo, niente foto: `_spawn(routine.record_chat(...))` annota il messaggio se è breve e ripetibile
+   (abitudini, `routine_miner.py`).
 5. `traces.mark_correction(...)`: se il testo è un «no, intendevo…», la risposta precedente viene segnata come
    sbagliata.
 6. **`_run_turn(...)`**: il lavoro vero (5.2) → `results, turn`.
@@ -585,6 +589,8 @@ dentro un `asyncio.Task`.
 | Biblioteca su Drive | `drive_docs.py · DriveDocs.tick → sync_user` | 3 h (`DRIVE_DOCS_INTERVAL_H`) | per chi ha dato la lettura di Drive: legge i file nuovi o cambiati in Alfred/Biblioteca, li indicizza (Qdrant `user_library`) e toglie quelli spariti | niente messaggi: poi gli esperti li trovano con `cerca_nei_miei_documenti` |
 | Silenzioso negli impegni | `device_control.py · DeviceControl.tick → push_dnd_plan` | 15 min | per chi l'ha acceso: impegni di oggi e domani da Google Calendar → al telefono solo se cambiati | `device.command dnd.plan` (WebSocket o Firebase) |
 | Piano della settimana | `week_planner.py · WeekPlanner.tick → deliver` | 5 min | la domenica dalle 18:30, una volta: costruisce la proposta (codice) e la salva in sospeso | push + chat con il pulsante «Approva» (→ `applica_piano_settimana`) |
+| Esci adesso | `leave_by.py · LeaveBy.tick → plan → deliver` | 5 min | dalle 6 alle 23: impegni delle prossime 3 ore con un luogo (agenda letta al massimo ogni 15 min); partenza dal luogo in cui sei o dalla posizione del telefono (`location.now`, solo nelle 2 ore prima, max 3 volte); ora di partenza = inizio − viaggio − margine | push + chat con il pulsante «Naviga»; «sei in ritardo» con «Avvisa» (→ il messaggio passa dalla card); regola `leave.time` |
+| Abitudini | `routine_miner.py · RoutineMiner.tick → candidates → propose` | 10 min | dalle 3:40, una volta per notte: ultime 4 settimane di `routine.seen` → schemi per ora (±30 min, almeno 3 giorni) o per luogo (entro 20 min da arrivo/uscita) → al massimo una proposta | card «Nuova regola» + push; Annulla = non la ripropone |
 | Abbonamenti | `subscriptions.py · Subscriptions.tick` | 1 h | di notte, una volta a settimana, rilegge le ricevute (se accese) e l'app di finanza; tra le 9 e le 20 avvisa dei rinnovi in arrivo | push + chat con il pulsante «Disdici» |
 | Regole | `triggers.py · Triggers.tick / emit` | 60 s + eventi | «quando… allora…»: orari, mail, dispensa, problemi del server, arrivi e uscite dai luoghi | `svc.run_trigger` → turno in background |
 | Obiettivi | `goals.py · GoalRunner.tick` | 5 min | passi degli obiettivi da eseguire | `svc.run_goal_step` → chat + notifica |

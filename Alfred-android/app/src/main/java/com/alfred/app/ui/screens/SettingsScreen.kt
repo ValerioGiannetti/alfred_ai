@@ -1633,6 +1633,22 @@ private fun AutonomySection(vm: MainViewModel) {
                 if (e.canUndo) TextButton(onClick = { vm.autonomyUndo(e.id) }) { Text("Annulla") }
             }
         }
+        d.routines?.let { r ->
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Abitudini notate", fontWeight = FontWeight.SemiBold)
+                    Text("Quello che chiedi sempre allo stesso modo diventa una regola proposta (con la card). " +
+                        "Spento: Alfred dimentica anche quello che aveva annotato.",
+                        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+                Switch(checked = r.on, onCheckedChange = { vm.routineUpdate(it) })
+            }
+            r.recent.take(5).forEach { item ->
+                val st = when (item.status) { "accepted" -> "accettata"; "rejected" -> "scartata"; else -> "proposta" }
+                Text("• ${item.text} ($st)", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         d.lessons?.let { lessons ->
             Spacer(Modifier.height(12.dp))
             Text("Revisione notturna", fontWeight = FontWeight.SemiBold)

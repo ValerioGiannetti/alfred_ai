@@ -111,6 +111,7 @@ AUTONOMY_DATA = "autonomy.data"         # server → client: {rules, log, trigge
 AUTONOMY_UNDO = "autonomy.undo"         # client → server: {logId}
 AUTONOMY_RULE = "autonomy.rule"         # client → server: {id, enabled?: bool, delete?: true}
 TRIGGER_UPDATE = "trigger.update"       # client → server: {id, enabled?: bool, delete?: true}
+ROUTINE_UPDATE = "routine.update"       # client → server: {on: bool} proposte dalle abitudini (spento = dimentica)
 LESSON_UPDATE = "lesson.update"         # client → server: {id, action: reject|forget} (approvare = card)
 AUTONOMY_DONE = "autonomy.done"         # server → client: azione fatta da sola {logId, title, message, canUndo, url?}
 AUTONOMY_RESULT = "autonomy.result"     # server → client: {ok, message}

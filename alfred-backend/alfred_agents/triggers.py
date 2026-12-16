@@ -10,6 +10,7 @@ Eventi (chi li genera):
 - `server.problem`  → devops.DevOps.check, quando compare un problema nuovo (solo per gli admin DevOps);
 - `place.enter` / `place.exit` → places.Places.event, quando arrivi o esci da un luogo che hai definito
   (condizione: nome o tipo del luogo);
+- `leave.time`      → leave_by.LeaveBy, all'«esci adesso» per un impegno (condizione: parole del titolo o del luogo);
 - `package.update`  → app_notifications.AppNotifications, quando un pacco visto nelle notifiche cambia stato
   (condizione: parole dell'app, del titolo o dello stato).
 
@@ -45,6 +46,7 @@ EVENTS = {
     "server.problem": "quando il server ha un problema",
     "place.enter": "quando arrivi in un luogo",
     "place.exit": "quando esci da un luogo",
+    "leave.time": "quando devi uscire per un impegno",
     "package.update": "quando un pacco cambia stato (notifiche delle app)",
 }
 ACTIONS = {"notify": "avvisarti", "ask": "chiedere ad Alfred di fare una cosa"}
@@ -94,6 +96,10 @@ def matches(event: str, cond: dict, data: dict) -> bool:
         w = _words(cond.get("place"))
         here = f"{data.get('place', '')} {data.get('kind', '')}".lower()
         return not w or any(x in here for x in w)
+    if event == "leave.time":
+        w = _words(cond.get("contains"))
+        what = f"{data.get('subject', '')} {data.get('place', '')}".lower()
+        return not w or any(x in what for x in w)
     if event == "package.update":
         w = _words(cond.get("contains"))
         what = f"{data.get('subject', '')} {data.get('from', '')} {data.get('status', '')}".lower()
@@ -117,6 +123,8 @@ def event_key(event: str, data: dict) -> str:
         return f"srv:{data.get('day')}:{str(data.get('problem'))[:80]}"
     if event in ("place.enter", "place.exit"):   # un'esecuzione per arrivo/uscita (finestra di 30 minuti)
         return f"{event}:{data.get('place_id')}:{int(data.get('ts') or 0) // 1_800_000}"
+    if event == "leave.time":
+        return f"leave:{data.get('event_id')}:{data.get('day')}"
     if event == "package.update":
         return f"pkg:{data.get('key')}:{data.get('status')}"
     return f"day:{data.get('day')}"
@@ -140,6 +148,9 @@ def event_text(event: str, data: dict) -> str:
         body = "Problema: " + str(data.get("problem", ""))
     elif event in ("place.enter", "place.exit"):
         body = ("Arrivato a: " if event == "place.enter" else "Uscito da: ") + str(data.get("place", ""))
+    elif event == "leave.time":
+        body = (f"Ora di uscire per: {data.get('subject', '')}\nLuogo: {data.get('place', '')}\n"
+                f"Viaggio: {data.get('minutes', '')} minuti")
     elif event == "package.update":
         body = f"Pacco: {data.get('subject', '')}\nApp: {data.get('from', '')}\nStato: {data.get('status', '')}"
     else:
@@ -164,6 +175,8 @@ def describe(event: str, cond: dict, action: str, text: str) -> str:
         bits.append(f"entro {int(cond.get('days', 2))} giorni")
     elif event in ("place.enter", "place.exit") and cond.get("place"):
         bits.append("«" + "/".join(_words(cond["place"])) + "»")
+    elif event == "leave.time" and cond.get("contains"):
+        bits.append("«" + "/".join(_words(cond["contains"])) + "»")
     elif event == "package.update" and cond.get("contains"):
         bits.append("«" + "/".join(_words(cond["contains"])) + "»")
     elif event == "server.problem" and cond.get("contains"):
@@ -363,7 +376,8 @@ class TriggerInput(BaseModel):
     name: str = Field(description="nome breve della regola, es. 'Email della scuola'")
     event: str = Field(description="evento: " + ", ".join(f"{k} ({v})" for k, v in EVENTS.items()))
     action: str = Field(description="notify (solo avviso) oppure ask (Alfred esegue un'istruzione)")
-    text: str = Field(description="notify: testo dell'avviso, può usare {subject} {from} {items} {problem} {place}. "
+    text: str = Field(description="notify: testo dell'avviso, può usare {subject} {from} {items} {problem} {place} "
+                                  "(per leave.time {subject} è il titolo dell'impegno). "
                                   "ask: l'istruzione per Alfred, es. 'riassumi l'email e proponi le date in agenda'")
     from_contains: list[str] | None = Field(default=None, description="email.received: parole/indirizzi del mittente")
     subject_contains: list[str] | None = Field(default=None, description="email.received: parole dell'oggetto")
@@ -371,6 +385,8 @@ class TriggerInput(BaseModel):
     weekdays: list[str] | None = Field(default=None, description="time.daily: giorni (lun mar mer gio ven sab dom)")
     days: int | None = Field(default=None, ge=0, le=14, description="pantry.expiring: entro quanti giorni")
     contains: list[str] | None = Field(default=None, description="server.problem: parole del problema; "
+                                                                 "leave.time: parole del titolo o del luogo "
+                                                                 "dell'impegno (vuoto = tutti); "
                                                                  "package.update: parole dell'app, del pacco o "
                                                                  "dello stato (es. 'consegna')")
     place: list[str] | None = Field(default=None, description="place.enter / place.exit: nome o tipo del luogo "

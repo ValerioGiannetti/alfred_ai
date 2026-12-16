@@ -419,13 +419,15 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .device_control import DEVICE_TOOLS
     from .places import PLACE_TOOLS
     from .week_planner import WEEK_TOOLS
+    from .leave_by import LEAVE_TOOLS
     from .subscriptions import SUBS_TOOLS
     from .app_notifications import NOTIFY_TOOLS, spese_dalle_notifiche
     from .goals import GOAL_TOOLS
+    from .routine_miner import ROUTINE_TOOLS
     BUSINESS_PROJECT_TOOLS = {"projects_list", "project_show", "project_create", "project_steps_add",
                               "project_step_done", "project_note_save", "project_note_read", "project_status"}
     from .delegate import DELEGATE_TOOLS
-    auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
+    auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS, *ROUTINE_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
     from .cad.tools import CAD_TOOLS
     from .discovery.runner import DISCOVERY_TOOLS
     from .experts.tools_biochimica import BIO_TOOLS
@@ -436,13 +438,13 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         # Alfred risponde alle domande di cultura generale e attualità: con le fonti, mai a memoria
         registry.orchestrator_name: [*KNOWLEDGE_TOOLS, news_today, deep_research, site_crawl, ai_costs,
                                      *auto_tools, *REVIEW_TOOLS, *DELEGATE_TOOLS, *MANAGE_TOOLS, *DEVICE_TOOLS,
-                                     *PLACE_TOOLS, *WEEK_TOOLS, *NOTIFY_TOOLS],
+                                     *PLACE_TOOLS, *WEEK_TOOLS, *LEAVE_TOOLS, *NOTIFY_TOOLS],
         "nutritionist": [calculate_daily_macros, calculate_bmi, body_scans, meal_add, ht.recipe_card, ht.saved_recipes,
                          ht.recipe_show, _delete_tool("nutrition", "alimentare"), web_search]
                         + ([search_recipes] if _recipes else []),
         "personal_trainer": [calculate_bmi, body_scans, _delete_tool("training", "di allenamento"), web_search],
         "concierge": [search_concierge, propose_booking],
-        "agenda": at.AGENDA_TOOLS + auto_tools + DEVICE_TOOLS + PLACE_TOOLS,
+        "agenda": at.AGENDA_TOOLS + auto_tools + DEVICE_TOOLS + PLACE_TOOLS + LEAVE_TOOLS,
         "comunicazioni": at.MAIL_TOOLS + CONTACT_TOOLS + auto_tools,
         "briefing": at.BRIEFING_TOOLS + [news_today],
         "spesa": ht.SHOPPING_TOOLS,

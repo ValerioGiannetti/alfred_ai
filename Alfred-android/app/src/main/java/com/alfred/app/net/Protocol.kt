@@ -48,6 +48,7 @@ object MsgType {
     const val AUTONOMY_RULE = "autonomy.rule"
     const val TRIGGER_UPDATE = "trigger.update"
     const val LESSON_UPDATE = "lesson.update"
+    const val ROUTINE_UPDATE = "routine.update"
     const val AUTONOMY_DONE = "autonomy.done"
     const val AUTONOMY_RESULT = "autonomy.result"
     const val GOALS_REQUEST = "goals.request"      // app → server: {}
@@ -209,7 +210,12 @@ data class ChatPayload(
     val pushed: Boolean = false,
     /** Proposta spontanea di Alfred con il pulsante "sì" (null = messaggio normale). */
     val suggestion: Suggestion? = null,
+    /** Pulsante che apre un link (es. «Naviga» dell'avviso «esci adesso», backend leave_by.py). */
+    val link: ChatLink? = null,
 )
+
+@Serializable
+data class ChatLink(val label: String, val url: String)
 
 /** Server → client: proposta di Alfred. Se accettata, l'app invia [accept] come messaggio dell'utente. */
 @Serializable
@@ -1598,7 +1604,18 @@ data class AutonomyData(
     val triggerLog: List<TriggerRun> = emptyList(),
     val lessons: List<Lesson>? = null,          // null = non sei amministratore
     val review: ReviewReport? = null,
+    val routines: RoutineData? = null,          // abitudini notate (backend routine_miner.py)
 )
+
+@Serializable
+data class RoutineData(val on: Boolean = true, val recent: List<RoutineItem> = emptyList())
+
+@Serializable
+data class RoutineItem(val status: String, val ts: Long = 0, val text: String)
+
+/** Client → server: proposte dalle abitudini accese/spente (spente = Alfred dimentica le annotazioni). */
+@Serializable
+data class RoutineUpdate(val on: Boolean)
 
 /** Azione fatta da sola grazie a un'autorizzazione: card in chat con "Annulla". */
 @Serializable
