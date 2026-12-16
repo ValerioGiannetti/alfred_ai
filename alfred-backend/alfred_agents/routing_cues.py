@@ -69,7 +69,7 @@ CUES: dict[str, re.Pattern] = {
                 r"pulizie"),
     "finanze": _rx(r"quanto ho speso", r"spes[ae] (?:del mese|di questo mese|mensil\w*|per categoria)", r"budget",
                    r"abbonament\w*", r"cosa devo pagare", r"conto corrente", r"estratto conto", r"transazion\w*",
-                   r"uscite del mese"),
+                   r"uscite del mese", r"ricevute", r"quanto spendo", r"cosa si rinnova"),
     "pratiche": _rx(r"bollett\w*", r"contratt\w*", r"disdett\w*", r"disdi\w*", r"reclam\w*", r"ricorso", r"multa",
                     r"isee", r"730", r"spid", r"rinnov\w* (?:il |la )?(?:passaporto|carta d'identità|patente)",
                     r"codice fiscale", r"diritto di recesso", r"garanzia del prodotto", r"clausol\w*",

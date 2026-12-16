@@ -419,6 +419,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .device_control import DEVICE_TOOLS
     from .places import PLACE_TOOLS
     from .week_planner import WEEK_TOOLS
+    from .subscriptions import SUBS_TOOLS
     from .goals import GOAL_TOOLS
     BUSINESS_PROJECT_TOOLS = {"projects_list", "project_show", "project_create", "project_steps_add",
                               "project_step_done", "project_note_save", "project_note_read", "project_status"}
@@ -447,7 +448,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         "casa": ht.HOME_TOOLS + [t for t in auto_tools if t.name.startswith("trigger_")],
         "cuoco": ht.CHEF_TOOLS + [ht.pantry_update, ht.shopping_add, meal_add]
                  + ([search_recipes] if _recipes is not None else []),
-        "finanze": fin.FINANCE_TOOLS,
+        "finanze": fin.FINANCE_TOOLS + SUBS_TOOLS,
         # Viaggi: cerca posti col concierge (prenota solo con conferma) e mette il viaggio in agenda con conferma
         "viaggi": tt.TRAVEL_TOOLS + [search_concierge, propose_booking, at.propose_calendar_event],
         # Istruzione: percorsi, schede di ripasso, blocchi di studio in agenda (con conferma)
@@ -455,7 +456,8 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         # Pratiche: fonti ufficiali, scadenze (quelle di Casa), lettere inviate per email solo con conferma
         "pratiche": pw.PAPERWORK_TOOLS + [ht.home_tasks, ht.home_task_add, at.search_email, at.read_email,
                                           at.read_attachment, at.propose_email, at.propose_calendar_event]
-                    + ANALYZE_TOOLS + MANAGE_TOOLS,
+                    + ANALYZE_TOOLS + MANAGE_TOOLS + [t for t in SUBS_TOOLS if t.name in ("abbonamenti",
+                                                                                         "segna_abbonamento")],
         "devops": dv.DEVOPS_TOOLS + auto_tools + REVIEW_TOOLS + CLEANUP_TOOLS + BACKUP_TOOLS,
         # Officina: progetti da costruire, con datasheet e documentazione come fonti
         # + laboratorio 3D (CAD build123d), missioni di scoperta e il calcolatore; le verifiche di resistenza vere
