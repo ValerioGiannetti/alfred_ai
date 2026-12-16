@@ -48,6 +48,7 @@ object MsgType {
     const val AUTONOMY_RULE = "autonomy.rule"
     const val TRIGGER_UPDATE = "trigger.update"
     const val LESSON_UPDATE = "lesson.update"
+    const val ROUTINE_UPDATE = "routine.update"
     const val AUTONOMY_DONE = "autonomy.done"
     const val AUTONOMY_RESULT = "autonomy.result"
     const val GOALS_REQUEST = "goals.request"      // app → server: {}
@@ -1603,7 +1604,18 @@ data class AutonomyData(
     val triggerLog: List<TriggerRun> = emptyList(),
     val lessons: List<Lesson>? = null,          // null = non sei amministratore
     val review: ReviewReport? = null,
+    val routines: RoutineData? = null,          // abitudini notate (backend routine_miner.py)
 )
+
+@Serializable
+data class RoutineData(val on: Boolean = true, val recent: List<RoutineItem> = emptyList())
+
+@Serializable
+data class RoutineItem(val status: String, val ts: Long = 0, val text: String)
+
+/** Client → server: proposte dalle abitudini accese/spente (spente = Alfred dimentica le annotazioni). */
+@Serializable
+data class RoutineUpdate(val on: Boolean)
 
 /** Azione fatta da sola grazie a un'autorizzazione: card in chat con "Annulla". */
 @Serializable

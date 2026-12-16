@@ -63,6 +63,19 @@ class Places:
         self.db, self.svc = db, svc
         self.http = http
         self.contact = contact
+        self._last_exit: dict[str, tuple[str, int]] = {}   # uid → (luogo, quando): solo in memoria
+
+    async def recent_transition(self, uid: str, minutes: int) -> tuple[str, str] | None:
+        """(nome del luogo, "enter"/"exit") se sei arrivato o uscito da un luogo da meno di `minutes` minuti.
+        Serve alle abitudini (routine_miner.py); l'uscita si ricorda solo in memoria, per poco."""
+        limit = _now() - minutes * 60_000
+        cur = await self.current(uid)
+        if cur is not None and cur["since"] >= limit:
+            return cur["place"]["name"], "enter"
+        last = self._last_exit.get(uid)
+        if cur is None and last and last[1] >= limit:
+            return last[0], "exit"
+        return None
 
     async def setup(self) -> None:
         await self.db.executescript(SCHEMA)
@@ -184,6 +197,7 @@ class Places:
         else:   # esci: sei «fuori», a meno che nel frattempo non sia già arrivato un altro luogo
             await self.db.execute("UPDATE place_state SET place_id=NULL, since=? WHERE user_id=? AND place_id=?",
                                   (now, uid, pid))
+            self._last_exit[uid] = (p["name"], now)
         await self.db.commit()
         log.info("Luogo %s: %s «%s»", uid, "arrivo a" if transition == "enter" else "uscita da", p["name"])
         if self.svc is None:

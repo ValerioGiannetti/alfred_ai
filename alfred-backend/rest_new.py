@@ -444,6 +444,13 @@ async def build_services():
             "problem": prob, "day": time.strftime("%Y-%m-%d")})
         svc.triggers.start()
         stack.push_async_callback(svc.triggers.stop)
+        # abitudini: quello che chiedi sempre allo stesso modo diventa una regola proposta (routine_miner.py)
+        from alfred_agents import routine_miner as routine_mod
+        svc.routine = routine_mod.RoutineMiner(store.db, svc)
+        await svc.routine.setup()
+        routine_mod.configure(svc.routine)
+        svc.routine.start()
+        stack.push_async_callback(svc.routine.stop)
         # revisione notturna degli errori (review.py): esempi al router, lezioni da approvare, collaudo
         if os.getenv("REVIEW", "on").lower() != "off" and getattr(traces, "enabled", False):
             from alfred_agents import review as review_mod
