@@ -194,7 +194,7 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     val lastVoiceCheck = ListenerStateBus.lastCheck
     val enrollProgress = ListenerStateBus.enroll
 
-    fun sendChat(text: String) = repo.sendChat(text)
+    fun sendChat(text: String, image: ByteArray? = null) = repo.sendChat(text, image = image)
     fun answerSuggestion(messageId: String, accepted: Boolean) = repo.answerSuggestion(messageId, accepted)
     fun rateMessage(messageId: String, rating: Int, comment: String? = null) = repo.rateMessage(messageId, rating, comment)
     fun requestPlan(domain: String, regenerate: Boolean) = repo.requestPlan(domain, regenerate)
