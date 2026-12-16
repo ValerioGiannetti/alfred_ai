@@ -421,6 +421,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .week_planner import WEEK_TOOLS
     from .leave_by import LEAVE_TOOLS
     from .subscriptions import SUBS_TOOLS
+    from .app_notifications import NOTIFY_TOOLS, spese_dalle_notifiche
     from .goals import GOAL_TOOLS
     from .routine_miner import ROUTINE_TOOLS
     BUSINESS_PROJECT_TOOLS = {"projects_list", "project_show", "project_create", "project_steps_add",
@@ -437,7 +438,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         # Alfred risponde alle domande di cultura generale e attualità: con le fonti, mai a memoria
         registry.orchestrator_name: [*KNOWLEDGE_TOOLS, news_today, deep_research, site_crawl, ai_costs,
                                      *auto_tools, *REVIEW_TOOLS, *DELEGATE_TOOLS, *MANAGE_TOOLS, *DEVICE_TOOLS,
-                                     *PLACE_TOOLS, *WEEK_TOOLS, *LEAVE_TOOLS],
+                                     *PLACE_TOOLS, *WEEK_TOOLS, *LEAVE_TOOLS, *NOTIFY_TOOLS],
         "nutritionist": [calculate_daily_macros, calculate_bmi, body_scans, meal_add, ht.recipe_card, ht.saved_recipes,
                          ht.recipe_show, _delete_tool("nutrition", "alimentare"), web_search]
                         + ([search_recipes] if _recipes else []),
@@ -450,7 +451,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         "casa": ht.HOME_TOOLS + [t for t in auto_tools if t.name.startswith("trigger_")],
         "cuoco": ht.CHEF_TOOLS + [ht.pantry_update, ht.shopping_add, meal_add]
                  + ([search_recipes] if _recipes is not None else []),
-        "finanze": fin.FINANCE_TOOLS + SUBS_TOOLS,
+        "finanze": fin.FINANCE_TOOLS + SUBS_TOOLS + [spese_dalle_notifiche],
         # Viaggi: cerca posti col concierge (prenota solo con conferma) e mette il viaggio in agenda con conferma
         "viaggi": tt.TRAVEL_TOOLS + [search_concierge, propose_booking, at.propose_calendar_event],
         # Istruzione: percorsi, schede di ripasso, blocchi di studio in agenda (con conferma)

@@ -93,6 +93,17 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Notifiche delle altre app (solo quelle scelte in Impostazioni): notify/AppNotificationListener.kt -->
+        <service
+            android:name=".notify.AppNotificationListener"
+            android:exported="true"
+            android:label="Alfred"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Firebase Cloud Messaging -->
         <service
             android:name=".push.AlfredMessagingService"

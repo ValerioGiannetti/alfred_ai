@@ -347,7 +347,7 @@ class AlfredService:
             await self.on_health(conn, env)
         elif t in (P.CONTACTS_RESULT, P.CONTACTS_SYNC):
             await self.on_contacts(conn, env)
-        elif t in (P.DEVICE_RESULT, P.DEVICE_SETTINGS, P.PLACE_EVENT):
+        elif t in (P.DEVICE_RESULT, P.DEVICE_SETTINGS, P.PLACE_EVENT, P.APP_NOTIFICATION):
             await self.on_device(conn.user.id, t, env["payload"])
         elif t == P.CHAT_FEEDBACK:
             await self.on_feedback(conn, env)
@@ -1302,6 +1302,15 @@ class AlfredService:
     async def on_device(self, uid: str, t: str, payload: dict) -> None:
         """Esito di un comando al telefono (device_control.py) o impostazioni del telefono. Arriva dal WebSocket o
         da POST /device/event (app chiusa, svegliata da Firebase)."""
+        if t == P.APP_NOTIFICATION:
+            an = getattr(self, "app_notifications", None)
+            if an is not None and isinstance(payload, dict):
+                try:
+                    res = await an.handle(uid, payload)
+                    log.info("Notifica di un'app (%s) da %s: %s", payload.get("kind"), uid, res)
+                except Exception:  # noqa: BLE001
+                    log.exception("Notifica di un'app non gestita")
+            return
         if t == P.PLACE_EVENT:
             places = getattr(self, "places", None)
             if places is not None and isinstance(payload, dict):

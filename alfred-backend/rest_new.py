@@ -280,6 +280,12 @@ async def build_services():
         subs_mod.configure(svc.subscriptions)
         svc.subscriptions.start()
         stack.push_async_callback(svc.subscriptions.stop)
+        # notifiche delle altre app: pacchi, spese della carta, messaggi con un impegno (app_notifications.py)
+        from alfred_agents import app_notifications as appnot_mod
+        svc.app_notifications = appnot_mod.AppNotifications(store.db, svc,
+                                                            extractor=brain.structured(appnot_mod.MessageIntent))
+        await svc.app_notifications.setup()
+        appnot_mod.configure(svc.app_notifications)
         # correzioni al riconoscimento del cibo, passate alle analisi successive (alfred_food/corrections.py)
         from alfred_food.corrections import FoodCorrections
         svc.food_corrections = FoodCorrections(store.db)
@@ -620,7 +626,8 @@ def create_app(services=build_services) -> FastAPI:
         except ValueError:
             raise HTTPException(status_code=400) from None
         t, payload = (body or {}).get("type"), (body or {}).get("payload")
-        if t not in (P.DEVICE_RESULT, P.DEVICE_SETTINGS, P.PLACE_EVENT) or not isinstance(payload, dict):
+        if t not in (P.DEVICE_RESULT, P.DEVICE_SETTINGS, P.PLACE_EVENT, P.APP_NOTIFICATION) or \
+                not isinstance(payload, dict):
             raise HTTPException(status_code=400)
         await app.state.alfred.on_device(user.id, t, payload)
         return {"ok": True}

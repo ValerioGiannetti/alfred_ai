@@ -123,6 +123,7 @@ fun SettingsScreen(vm: MainViewModel, padding: PaddingValues) {
         ContactsSection(settings, vm)
         DeviceSection(settings, vm)
         PlacesSection()
+        AppNotifySection()
         ProfileSection(settings, vm)
         VoiceSection(settings, listen, vm)
         AlfredVoiceSection(settings, vm)
@@ -792,6 +793,67 @@ private fun DeviceSection(settings: AppSettings, vm: MainViewModel) {
 // ---------------------------------------------------------------------------
 // Luoghi: quelli che Alfred segue (places/PlaceFences.kt) e i permessi della posizione
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Notifiche delle altre app: pacchi, spese, messaggi con un impegno (notify/, backend app_notifications.py)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun AppNotifySection() {
+    val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val resumed by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    var tick by remember { mutableStateOf(0) }
+    val enabled = remember(resumed) { com.alfred.app.notify.AppNotifyPrefs.listenerEnabled(context) }
+    val apps = remember(resumed, tick) { com.alfred.app.notify.AppNotifyPrefs.seen(context) }
+
+    Section("Notifiche delle app", Icons.Outlined.NotificationsActive) {
+        Text(
+            "Scegli tu quali app far leggere ad Alfred. Pacchi: stato delle consegne. Spese: solo importo ed " +
+                "esercente, mai il saldo. Messaggi: solo quelli con un giorno o un'ora, per proporti l'evento o il " +
+                "promemoria (con la card); il testo non viene salvato. I codici di verifica non escono mai dal telefono.",
+            style = MaterialTheme.typography.bodySmall, color = TextSecondary,
+        )
+        PermissionRow(
+            ok = enabled, title = "Accesso alle notifiche", okText = "Concesso",
+            koText = "Si dà dalle impostazioni di Android", action = if (enabled) null else "Apri",
+        ) {
+            runCatching {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        if (enabled && apps.isEmpty()) {
+            Text("Le app compariranno qui quando ricevi una loro notifica.",
+                style = MaterialTheme.typography.bodySmall, color = TextSecondary, modifier = Modifier.padding(top = 6.dp))
+        }
+        apps.forEach { (pkg, label) ->
+            var open by remember(pkg) { mutableStateOf(false) }
+            val cat = remember(pkg, tick) { com.alfred.app.notify.AppNotifyPrefs.category(context, pkg) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Box {
+                    TextButton(onClick = { open = true }) {
+                        Text(com.alfred.app.notify.NotificationRules.label(cat),
+                            color = if (cat == com.alfred.app.notify.NotificationRules.IGNORE) TextSecondary else Orange)
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        com.alfred.app.notify.NotificationRules.CATEGORIES.forEach { c ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(com.alfred.app.notify.NotificationRules.label(c)) },
+                                onClick = {
+                                    com.alfred.app.notify.AppNotifyPrefs.setCategory(context, pkg, c)
+                                    open = false
+                                    tick++
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun PlacesSection() {

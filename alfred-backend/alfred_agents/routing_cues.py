@@ -125,6 +125,7 @@ ALFRED_OWN = re.compile(
     r"|\bquando (?:devo|dovrei) (?:uscire|partire)\b|\ba che ora (?:devo )?(?:esco|uscire|parto|partire)\b"
     r"|\bavvisi di partenza\b|\besci adesso\b"
     r"|\babitudini (?:notate|che hai notato)\b|\bche abitudini hai\b|\bcosa hai imparato di me\b"
+    r"|\bpacc(?:o|hi) (?:in arrivo|in consegna)\b|\bquando arriva il pacco\b|\bnotifiche delle app\b"
     r"|\bpiano della settimana\b|\bpreparami la settimana\b|\bcom'è la mia settimana\b"
     r"|^\s*(?:cos'è|cosa è|che cos'è|che cosa è|chi è|chi era|chi ha|quando è nat\w*|quanti anni ha)\b", _I)
 
