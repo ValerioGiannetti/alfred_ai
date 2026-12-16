@@ -60,6 +60,8 @@ data class ChatMessage(
     val source: String = "text",
     /** Proposta di Alfred ancora da rispondere (null = nessuna o già risposta). */
     val suggestion: com.alfred.app.net.Suggestion? = null,
+    /** Pulsante con un link (es. «Naviga» verso il luogo dell'impegno). */
+    val link: com.alfred.app.net.ChatLink? = null,
     /** Ricetta del cuoco mostrata come card (con ⭐ Salva). */
     val recipe: com.alfred.app.net.RecipeData? = null,
     /** Resoconto mensile appena pronto, come card che lo apre. */
@@ -1139,7 +1141,7 @@ class AlfredRepository(
                     // già arrivato dall'altra strada (cronologia ripresa all'apertura): stesso id, niente doppione
                     if (it.any { m -> m.id == env.id }) it
                     else it + ChatMessage(env.id, p.text, fromMe = false, ts = env.ts, agent = p.agent,
-                        suggestion = p.suggestion, rateable = p.rateable)
+                        suggestion = p.suggestion, link = p.link, rateable = p.rateable)
                 }
                 if (p.replyTo != null && voiceIds.remove(p.replyTo)) _voiceReplies.emit(p.speak?.takeIf { it.isNotBlank() } ?: p.text)
                 // briefing arrivato dal socket con l'app in background e senza push FCM: notifica locale
