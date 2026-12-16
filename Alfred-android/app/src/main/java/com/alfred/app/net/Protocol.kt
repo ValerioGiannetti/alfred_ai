@@ -210,7 +210,12 @@ data class ChatPayload(
     val pushed: Boolean = false,
     /** Proposta spontanea di Alfred con il pulsante "sì" (null = messaggio normale). */
     val suggestion: Suggestion? = null,
+    /** Pulsante che apre un link (es. «Naviga» dell'avviso «esci adesso», backend leave_by.py). */
+    val link: ChatLink? = null,
 )
+
+@Serializable
+data class ChatLink(val label: String, val url: String)
 
 /** Server → client: proposta di Alfred. Se accettata, l'app invia [accept] come messaggio dell'utente. */
 @Serializable

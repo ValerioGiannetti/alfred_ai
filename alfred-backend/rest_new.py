@@ -291,6 +291,12 @@ async def build_services():
         places_mod.configure(svc.places)
         if svc.overview is not None:
             svc.overview.places = svc.places
+        # «esci adesso»: prossimo impegno con un luogo → quando partire (leave_by.py)
+        from alfred_agents import leave_by as leave_mod
+        svc.leave_by = leave_mod.LeaveBy(svc)
+        leave_mod.configure(svc.leave_by)
+        svc.leave_by.start()
+        stack.push_async_callback(svc.leave_by.stop)
         svc.device_control.start()
         stack.push_async_callback(svc.device_control.stop)
         # Alfred può ingaggiare un esperto saltato dal router: lavora in background e risponde in chat
