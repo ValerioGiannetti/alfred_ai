@@ -34,6 +34,9 @@ class PendingAction:
     expires_at: float
     agent: str | None = None
     done: bool = False
+    # riferimento a ciò che la card decide (es. "lesson:12"): serve a non ricrearla due volte e a toglierla
+    # quando la stessa cosa viene decisa altrove (Impostazioni)
+    ref: str | None = None
 
     def to_payload(self) -> dict[str, Any]:
         return {"proposalId": self.id, "kind": self.kind, "title": self.title, "summary": self.summary,
@@ -53,11 +56,11 @@ class ActionManager:
 
     def propose(self, owner: str, kind: str, title: str, summary: str, execute: Executor, *,
                 details: list[str] | None = None, on_cancel: Canceller | None = None,
-                agent: str | None = None, ttl_s: float | None = None) -> PendingAction:
+                agent: str | None = None, ttl_s: float | None = None, ref: str | None = None) -> PendingAction:
         self._gc()
         act = PendingAction(id="act_" + secrets.token_urlsafe(12), owner=owner, kind=kind, title=title,
                             summary=summary, details=details or [], execute=execute, on_cancel=on_cancel,
-                            expires_at=self.clock() + (ttl_s or self.ttl_s), agent=agent)
+                            expires_at=self.clock() + (ttl_s or self.ttl_s), agent=agent, ref=ref)
         self._pending[act.id] = act
         return act
 
@@ -95,6 +98,20 @@ class ActionManager:
             except Exception:
                 log.exception("Annullamento %s: pulizia fallita", act.kind)
         return act
+
+    def open_for(self, owner: str) -> list[PendingAction]:
+        """Card ancora da decidere e non scadute di un utente: si rimandano quando l'app si collega (riaperta da
+        una notifica, o dopo che Android l'ha chiusa e la card in memoria è andata persa)."""
+        self._gc()
+        return sorted((a for a in self._pending.values() if a.owner == owner and not a.done),
+                      key=lambda a: a.expires_at)
+
+    def drop_ref(self, owner: str, ref: str) -> list[str]:
+        """Toglie le card aperte di quel riferimento (deciso altrove). Ritorna gli id tolti."""
+        gone = [k for k, a in self._pending.items() if a.owner == owner and a.ref == ref]
+        for k in gone:
+            self._pending.pop(k, None)
+        return gone
 
     def _gc(self) -> None:
         now = self.clock()

@@ -229,6 +229,7 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     fun dismissBooking() = repo.dismissBooking()
 
     val action = repo.action
+    val actionWaiting = repo.actionWaiting
     fun confirmAction(p: com.alfred.app.net.ActionProposal) = repo.confirmAction(p)
     fun cancelAction(p: com.alfred.app.net.ActionProposal) = repo.cancelAction(p)
     fun dismissAction() = repo.dismissAction()

@@ -170,6 +170,8 @@ App Android/desktop ──wss──► rest_new.py · ws_agent(websocket)
    4. conn = Connection(websocket.send_text, user, deviceId)
    5. svc.hub.add(conn)          → consegna la coda dei messaggi rimasti indietro
    6. svc.on_connect(conn)       → manda lo stato di Google; al telefono anche il piano del silenzioso negli impegni
+                                    → _spawn(restore_cards(conn)): rimanda le card ancora da decidere e ricrea
+                                      quelle delle lezioni «proposte» perse con un riavvio (sezione 7)
    7. while True: svc.handle_raw(conn, testo ricevuto)             (sezione 4)
    8. alla disconnessione: svc.hub.remove(conn)
 ```
@@ -518,6 +520,25 @@ L'utente tocca «Conferma» → action.confirm {proposalId, consent: true}
 - **Tipi che non si possono autorizzare in modo permanente.** I tipi irreversibili non sono in
   `autonomy.py · KINDS`, quindi `_propose` mostra sempre la card: cancellazioni, prenotazioni, chiamate e
   messaggi…
+
+### Card che non si perdono (`docs/CARD_DA_CONFERMARE.md`)
+
+```
+L'app si collega → on_connect → restore_cards(conn)
+   ├─ (amministratori) review.lessons("proposed") senza una card aperta con ref "lesson:<id>"
+   │     └─ review.propose_lesson(lezione) → _propose(..., ttl 24 h, ref="lesson:<id>")
+   └─ actions.open_for(uid)  → ogni card non scaduta e non decisa → conn.send(action.proposal)
+L'app le mette in coda: ne mostra una, con «1 di N»; chiusa una, apre la successiva.
+
+Impostazioni › Autonomia › Lezioni → lesson.update {id, action: approve | reject | forget}
+   └─ on_autonomy → review.decide(id, approve)  (forget → review.forget)
+        └─ actions.drop_ref(uid, "lesson:<id>") → hub.broadcast(action.result "cancelled")
+             ← la card della stessa lezione sparisce dagli altri schermi
+```
+
+- `PendingAction.ref` dice che cosa decide la card; serve a non ricrearla due volte.
+- Le card restano in memoria: dopo un riavvio tornano solo quelle delle lezioni, perché sono nel database.
+  Le altre (email, agenda…) scadono comunque in 10 minuti e vanno richieste di nuovo.
 
 ---
 

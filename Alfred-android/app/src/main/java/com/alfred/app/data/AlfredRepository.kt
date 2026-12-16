@@ -170,6 +170,10 @@ class AlfredRepository(
     // ---------- Agenda / Comunicazioni / Google ----------
     private val _action = MutableStateFlow<ActionFlow?>(null)
     val action: StateFlow<ActionFlow?> = _action.asStateFlow()
+    // card arrivate mentre un'altra era aperta: si mostrano una dopo l'altra («1 di 3»), invece di sovrascriversi
+    private val actionQueue = ArrayDeque<com.alfred.app.net.ActionProposal>()
+    private val _actionWaiting = MutableStateFlow(0)
+    val actionWaiting: StateFlow<Int> = _actionWaiting.asStateFlow()
 
     private val _google = MutableStateFlow<com.alfred.app.net.GoogleStatus?>(null)
     val google: StateFlow<com.alfred.app.net.GoogleStatus?> = _google.asStateFlow()
@@ -482,10 +486,54 @@ class AlfredRepository(
 
     fun cancelAction(p: com.alfred.app.net.ActionProposal) {
         socket.send(Envelope.of(MsgType.ACTION_CANCEL, com.alfred.app.net.ActionCancel(p.proposalId)))
-        _action.value = null
+        nextAction()
     }
 
-    fun dismissAction() { _action.value = null }
+    fun dismissAction() { nextAction() }
+
+    /** Nuova card dal server: se un'altra è aperta va in coda. Le card rimandate al ricollegamento non si doppiano. */
+    private fun enqueueAction(p: com.alfred.app.net.ActionProposal): Unit = synchronized(actionQueue) {
+        val cur = _action.value
+        val curId = when (cur) {
+            is ActionFlow.Proposed -> cur.proposal.proposalId
+            is ActionFlow.Executing -> cur.proposal.proposalId
+            else -> null
+        }
+        if (curId == p.proposalId || actionQueue.any { it.proposalId == p.proposalId }) return@synchronized
+        if (cur == null) _action.value = ActionFlow.Proposed(p) else actionQueue.addLast(p)
+        _actionWaiting.value = actionQueue.size
+        Unit
+    }
+
+    /** Chiude la card corrente e apre la prossima ancora valida. */
+    private fun nextAction(): Unit = synchronized(actionQueue) {
+        val now = System.currentTimeMillis()
+        var next: com.alfred.app.net.ActionProposal? = null
+        while (next == null && actionQueue.isNotEmpty()) {
+            val p = actionQueue.removeFirst()
+            if ((p.expiresAt ?: Long.MAX_VALUE) > now) next = p
+        }
+        _action.value = next?.let { ActionFlow.Proposed(it) }
+        _actionWaiting.value = actionQueue.size
+        Unit
+    }
+
+    /** Esito di una card: quella aperta mostra il risultato; una in coda (decisa altrove) sparisce dalla coda. */
+    private fun onActionResult(r: com.alfred.app.net.ActionResult): Unit = synchronized(actionQueue) {
+        if (actionQueue.removeAll { it.proposalId == r.proposalId }) {
+            _actionWaiting.value = actionQueue.size
+            return@synchronized
+        }
+        val cur = _action.value
+        val curId = (cur as? ActionFlow.Proposed)?.proposal?.proposalId ?: (cur as? ActionFlow.Executing)?.proposal?.proposalId
+        if (curId != null && curId != r.proposalId) return@synchronized   // esito di un'altra card già chiusa
+        when (r.status) {
+            "cancelled" -> nextAction()
+            "failed" -> { _action.value = ActionFlow.Failed(r.message) }
+            else -> { _action.value = ActionFlow.Done(r) }
+        }
+        Unit
+    }
 
     // ---------- ricette ----------
 
@@ -1132,7 +1180,7 @@ class AlfredRepository(
 
             // eventi in calendario ed email: anche se chiesti a voce, la conferma resta un tocco nell'app
             MsgType.ACTION_PROPOSAL -> env.decodePayload<com.alfred.app.net.ActionProposal>()?.let {
-                _action.value = ActionFlow.Proposed(it)
+                enqueueAction(it)
                 val visible = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
                     .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                 if (!visible) Notifications.push(appContext, it.title, it.summary + " — apri Alfred per confermare", "chat")
@@ -1147,11 +1195,7 @@ class AlfredRepository(
             }
 
             MsgType.ACTION_RESULT -> env.decodePayload<com.alfred.app.net.ActionResult>()?.let {
-                _action.value = when (it.status) {
-                    "cancelled" -> null
-                    "failed" -> ActionFlow.Failed(it.message)
-                    else -> ActionFlow.Done(it)
-                }
+                onActionResult(it)
             }
 
             MsgType.STUDY_DATA -> env.decodePayload<com.alfred.app.net.StudyData>()?.let { _study.value = it }

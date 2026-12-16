@@ -74,7 +74,8 @@ def _fmt_when(start: datetime | date, end: datetime | date) -> str:
 
 
 async def _propose(kind: str, title: str, summary: str, execute, details: list[str], on_cancel=None,
-                   agent: str = "", facts: dict | None = None, ttl_s: float | None = None) -> str:
+                   agent: str = "", facts: dict | None = None, ttl_s: float | None = None,
+                   ref: str | None = None) -> str:
     """Prepara un'azione da confermare. Se l'utente ha dato un'AUTORIZZAZIONE PERMANENTE che la copre
     (autonomy.py), la esegue subito, la scrive nel registro e lo dice; altrimenti mostra la card di conferma."""
     t = _turn()
@@ -101,7 +102,7 @@ async def _propose(kind: str, title: str, summary: str, execute, details: list[s
                     f"È nel registro (#{lid})" + (", si può annullare." if result.get("undo") else ".") +
                     " Dillo all'utente in breve.")
     act = _actions.propose(t.user_id, kind, title, summary, execute, details=details, on_cancel=on_cancel, agent=agent,
-                           ttl_s=ttl_s)
+                           ttl_s=ttl_s, ref=ref)
     t.proposals.append(P.envelope(P.ACTION_PROPOSAL, act.to_payload()))
     t.pending_actions.append(title)
     return ("Proposta mostrata all'utente: serve la sua conferma con un tocco nell'app. NON dire che è già fatto; "

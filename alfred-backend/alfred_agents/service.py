@@ -1252,6 +1252,7 @@ class AlfredService:
     async def on_connect(self, conn: Connection) -> None:
         if self.google is not None:
             await conn.send(P.envelope(P.GOOGLE_STATUS, await self.google.auth.status(conn.user.id)))
+        self._spawn(self.restore_cards(conn))
         dc = getattr(self, "device_control", None)
         if dc is not None and not str(conn.device).startswith("desktop"):
             async def plan():   # «silenzioso durante gli impegni» e luoghi: il telefono riceve gli elenchi aggiornati
@@ -1264,6 +1265,35 @@ class AlfredService:
                 except Exception:  # noqa: BLE001
                     log.exception("Piano del silenzioso o luoghi non inviati")
             self._spawn(plan())
+
+    async def restore_cards(self, conn: Connection) -> int:
+        """L'app si è collegata: le rimandiamo le card ancora da decidere (in coda nell'app, una dopo l'altra).
+        Le lezioni della revisione ancora «proposte» che hanno perso la card (riavvio del server) la ritrovano."""
+        uid = conn.user.id
+        if self.actions is None:
+            return 0
+        try:
+            if self.review is not None and (not self.review.admins or uid in self.review.admins):
+                refs = {a.ref for a in self.actions.open_for(uid)}
+                missing = [le for le in await self.review.lessons("proposed") if f"lesson:{le['id']}" not in refs]
+                if missing:
+                    from .review import propose_lesson
+                    fam, _, _ = uid.partition("_")
+                    turn = Turn(user_id=uid, profile={}, default_city=self.s.default_city, tz=self.s.timezone,
+                                household=fam, user_text="")
+                    token = current_turn.set(turn)
+                    try:
+                        for le in missing[:10]:
+                            await propose_lesson(le)
+                    finally:
+                        current_turn.reset(token)
+            cards = self.actions.open_for(uid)
+            for a in cards:
+                await conn.send(P.envelope(P.ACTION_PROPOSAL, a.to_payload()))
+            return len(cards)
+        except Exception:  # noqa: BLE001 — le card restano comunque approvabili dalle Impostazioni
+            log.exception("Card in sospeso non rimandate a %s", uid)
+            return 0
 
     async def on_device(self, uid: str, t: str, payload: dict) -> None:
         """Esito di un comando al telefono (device_control.py) o impostazioni del telefono. Arriva dal WebSocket o
@@ -1582,8 +1612,14 @@ class AlfredService:
                     ok = await self.review.forget(int(p["id"]))
                     msg = "Lezione tolta" if ok else "Lezione non trovata"
                 else:
-                    ok = await self.review.decide(int(p["id"]), False)
-                    msg = "Lezione scartata" if ok else "Lezione non trovata"
+                    approve = p.get("action") == "approve"
+                    ok = await self.review.decide(int(p["id"]), approve)
+                    msg = (("Lezione attiva" if approve else "Lezione scartata") if ok
+                           else "Lezione non trovata o già decisa")
+                    # decisa dalle Impostazioni: la sua card sparisce anche dalle altre schermate
+                    for pid in (self.actions.drop_ref(uid, f"lesson:{int(p['id'])}") if self.actions else []):
+                        await self.hub.broadcast(uid, P.envelope(P.ACTION_RESULT, {
+                            "proposalId": pid, "status": "cancelled", "message": msg}))
         except (KeyError, TypeError, ValueError):
             await conn.send(P.error("Dati non validi", "bad_request", t))
             return

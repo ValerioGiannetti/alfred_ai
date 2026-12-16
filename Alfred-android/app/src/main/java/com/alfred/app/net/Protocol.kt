@@ -1623,7 +1623,7 @@ data class AutonomyUndo(val logId: Long)
 data class AutonomyToggle(val id: Long, val enabled: Boolean? = null, val delete: Boolean? = null)
 
 @Serializable
-data class LessonUpdate(val id: Long, val action: String)   // reject | forget
+data class LessonUpdate(val id: Long, val action: String)   // approve | reject | forget
 
 @Serializable
 data class ProjectPcb(
