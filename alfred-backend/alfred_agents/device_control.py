@@ -200,13 +200,20 @@ def _say(res: dict, done: str, what: str) -> str:
             "all'utente di aprire l'app di Alfred sul telefono e riprovare.")
 
 
-async def _run(kind: str, title: str, cmd: str, args: dict, done: str) -> str:
+async def _run(kind: str, title: str, cmd: str, args: dict, done: str,
+               habit: tuple[str, str, str] | None = None) -> str:
+    """`habit` = (chiave, istruzione, descrizione) da annotare per le abitudini (routine_miner.py)."""
     from .tools import _turn
     if _dc is None:
         return "I comandi al telefono non sono attivi su questo server."
     t = _turn()
     if _interactive(t):
-        return _say(await _dc.send(t.user_id, cmd, args), done, title)
+        res = await _dc.send(t.user_id, cmd, args)
+        if habit and res["status"] in ("done", "queued"):
+            from . import routine_miner as rm
+            if rm._rm is not None:
+                await rm._rm.record(t.user_id, kind.split(".")[-1], *habit)
+        return _say(res, done, title)
     from .assistant_tools import _propose
     uid = t.user_id
 
@@ -255,8 +262,9 @@ async def imposta_sveglia(ora: str, data: str | None = None, giorni: list[str] |
                                (f"del {data}" if data else "(la prossima volta)")))
     args = {"id": uuid.uuid4().hex[:10], "time": hhmm, "date": data if not days else None, "days": days,
             "label": label}
+    habit = None if days else (hhmm, f"metti la sveglia alle {hhmm}", f"mi chiedi la sveglia alle {hhmm}")
     return await _run("device.alarm", f"Sveglia {when}", "alarm.set", args, f"sveglia {when}"
-                      + (f" «{label}»" if label else ""))
+                      + (f" «{label}»" if label else ""), habit)
 
 
 class TimerInput(BaseModel):
@@ -272,7 +280,9 @@ async def imposta_timer(minuti: float, etichetta: str | None = None) -> str:
     human = f"{secs // 60} min" + (f" {secs % 60} s" if secs % 60 else "") if secs >= 60 else f"{secs} s"
     args = {"id": uuid.uuid4().hex[:10], "seconds": secs, "label": label}
     return await _run("device.timer", f"Timer {human}", "timer.set", args,
-                      f"timer di {human}" + (f" «{label}»" if label else ""))
+                      f"timer di {human}" + (f" «{label}»" if label else ""),
+                      (f"{secs}:{label.lower()}", f"fai partire un timer di {human}" + (f" «{label}»" if label else ""),
+                       f"fai partire un timer di {human}" + (f" «{label}»" if label else "")))
 
 
 @tool
@@ -314,7 +324,11 @@ async def non_disturbare(attivo: bool, minuti: int | None = None) -> str:
     what = (f"Non disturbare per {minuti} minuti" if minuti else "Non disturbare acceso") if attivo else \
         "Non disturbare spento"
     return await _run("device.dnd", what, "dnd.set", {"on": attivo, "minutes": minuti if attivo else None},
-                      what.lower())
+                      what.lower(), (f"{'on' if attivo else 'off'}:{minuti or ''}",
+                                     ("accendi non disturbare" + (f" per {minuti} minuti" if minuti else "")) if attivo
+                                     else "spegni non disturbare",
+                                     ("accendi «non disturbare»" + (f" per {minuti} minuti" if minuti else "")) if attivo
+                                     else "spegni «non disturbare»"))
 
 
 DEVICE_TOOLS = [imposta_sveglia, imposta_timer, sveglie_attive, annulla_sveglia, non_disturbare]

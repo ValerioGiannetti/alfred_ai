@@ -122,6 +122,7 @@ EXCLUDE: dict[str, re.Pattern] = {
 ALFRED_OWN = re.compile(
     r"\bricerca approfondita\b|\brapporto (?:su|sul|sulla|sui)\b|\banalisi approfondita\b|\bdeep web\b"
     r"|\bautorizzazion\w*\b|\bregol[ae] (?:quando|automatic\w*)\b|\brevisione notturna\b"
+    r"|\babitudini (?:notate|che hai notato)\b|\bche abitudini hai\b|\bcosa hai imparato di me\b"
     r"|\bpiano della settimana\b|\bpreparami la settimana\b|\bcom'è la mia settimana\b"
     r"|^\s*(?:cos'è|cosa è|che cos'è|che cosa è|chi è|chi era|chi ha|quando è nat\w*|quanti anni ha)\b", _I)
 

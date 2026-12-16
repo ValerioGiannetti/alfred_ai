@@ -674,6 +674,9 @@ class AlfredRepository(
         socket.send(Envelope.of(MsgType.AUTONOMY_RULE, com.alfred.app.net.AutonomyToggle(id, enabled, delete.takeIf { it })))
     fun triggerUpdate(id: Long, enabled: Boolean? = null, delete: Boolean = false) =
         socket.send(Envelope.of(MsgType.TRIGGER_UPDATE, com.alfred.app.net.AutonomyToggle(id, enabled, delete.takeIf { it })))
+    fun routineUpdate(on: Boolean) =
+        socket.send(Envelope.of(MsgType.ROUTINE_UPDATE, com.alfred.app.net.RoutineUpdate(on)))
+
     fun lessonUpdate(id: Long, action: String) =
         socket.send(Envelope.of(MsgType.LESSON_UPDATE, com.alfred.app.net.LessonUpdate(id, action)))
     fun clearAutonomyNote() { _autonomyNote.value = null }

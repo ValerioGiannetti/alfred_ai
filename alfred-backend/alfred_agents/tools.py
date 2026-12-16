@@ -421,10 +421,11 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .week_planner import WEEK_TOOLS
     from .subscriptions import SUBS_TOOLS
     from .goals import GOAL_TOOLS
+    from .routine_miner import ROUTINE_TOOLS
     BUSINESS_PROJECT_TOOLS = {"projects_list", "project_show", "project_create", "project_steps_add",
                               "project_step_done", "project_note_save", "project_note_read", "project_status"}
     from .delegate import DELEGATE_TOOLS
-    auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
+    auto_tools = [*AUTONOMY_TOOLS, *TRIGGER_TOOLS, *ROUTINE_TOOLS]   # autorizzazioni, registro, regole «quando… allora…»
     from .cad.tools import CAD_TOOLS
     from .discovery.runner import DISCOVERY_TOOLS
     from .experts.tools_biochimica import BIO_TOOLS
