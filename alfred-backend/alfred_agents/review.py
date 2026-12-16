@@ -213,7 +213,8 @@ class Review:
         q = "SELECT id,target,text,status,created,decided,evidence,cases FROM lessons"
         cur = await self.db.execute(q + (" WHERE status=?" if status else "") + " ORDER BY id DESC",
                                     (status,) if status else ())
-        return [{"id": r[0], "target": r[1], "label": self.experts.get(r[1], r[1]), "text": r[2], "status": r[3],
+        return [{"id": r[0], "target": r[1], "label": "Smistamento" if r[1] == "router" else self.experts.get(r[1], r[1]),
+                 "text": r[2], "status": r[3],
                  "created": r[4], "decided": r[5], "evidence": json.loads(r[6] or "[]"), "cases": r[7]}
                 for r in await cur.fetchall()]
 
@@ -412,7 +413,8 @@ async def propose_lesson(lesson: dict) -> str:
 
     return await at._propose("skill.lesson", f"Lezione per {lesson['label']}", lesson["text"], execute,
                              [lesson["text"], f"Nata da {lesson.get('cases', 1)} errori",
-                              "Annulla = la scarto"], on_cancel=on_cancel, agent="Revisione", ttl_s=86_400)
+                              "Annulla = la scarto"], on_cancel=on_cancel, agent="Revisione", ttl_s=86_400,
+                             ref=f"lesson:{lid}")
 
 
 def _admin(uid: str) -> bool:

@@ -1584,13 +1584,16 @@ private fun AutonomySection(vm: MainViewModel) {
                             fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall)
                         Text(l.text, style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton(onClick = { vm.lessonUpdate(l.id, if (l.status == "proposed") "reject" else "forget") }) {
-                        Text(if (l.status == "proposed") "Scarta" else "Togli")
+                    if (l.status == "proposed") {
+                        TextButton(onClick = { vm.lessonUpdate(l.id, "approve") }) { Text("Approva", color = Orange) }
+                        TextButton(onClick = { vm.lessonUpdate(l.id, "reject") }) { Text("Scarta", color = TextSecondary) }
+                    } else {
+                        TextButton(onClick = { vm.lessonUpdate(l.id, "forget") }) { Text("Togli") }
                     }
                 }
             }
-            if (lessons.any { it.status == "proposed" }) Text("Per approvarle usa le card in chat, oppure chiedimi " +
-                "«approva la lezione n° …».", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            if (lessons.any { it.status == "proposed" }) Text("Puoi decidere qui, dalle card in chat, oppure " +
+                "chiedimi «approva la lezione n° …».", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
     }
 }

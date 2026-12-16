@@ -257,9 +257,11 @@ fun AlfredRoot(vm: MainViewModel, deepLink: String? = null, onDeepLinkHandled: (
 
     // ---- Eventi in calendario ed email (Agenda, Comunicazioni): conferma sempre qui ----
     val action by vm.action.collectAsStateWithLifecycle()
+    val actionWaiting by vm.actionWaiting.collectAsStateWithLifecycle()
     action?.let { flow ->
         com.alfred.app.ui.components.ActionFlowDialog(
             flow = flow,
+            waiting = actionWaiting,
             onConfirm = vm::confirmAction,
             onCancel = vm::cancelAction,
             onDismiss = vm::dismissAction,

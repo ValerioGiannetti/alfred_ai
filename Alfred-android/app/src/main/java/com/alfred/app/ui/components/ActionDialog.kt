@@ -57,6 +57,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun ActionFlowDialog(
     flow: ActionFlow,
+    waiting: Int = 0,
     onConfirm: (ActionProposal) -> Unit,
     onCancel: (ActionProposal) -> Unit,
     onDismiss: () -> Unit,
@@ -90,7 +91,9 @@ fun ActionFlowDialog(
                         Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        p.agent?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Orange) }
+                        val head = listOfNotNull(p.agent, if (waiting > 0) "1 di ${waiting + 1}" else null)
+                        if (head.isNotEmpty()) Text(head.joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium, color = Orange)
                         Text(p.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         p.details.forEachIndexed { i, d ->
                             // nel caso dell'email il quarto dettaglio è il testo: lo mostro come anteprima
