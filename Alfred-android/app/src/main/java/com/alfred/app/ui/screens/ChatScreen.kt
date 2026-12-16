@@ -297,6 +297,19 @@ private fun MessageBubble(
                     }
                     if (msg.text.isNotBlank()) Text(msg.text, style = MaterialTheme.typography.bodyLarge)
                 }
+                msg.link?.let { l ->
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(l.url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        },
+                        modifier = Modifier.padding(top = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) { Text(l.label, color = Orange, style = MaterialTheme.typography.labelLarge) }
+                }
                 msg.suggestion?.let { s ->
                     Row(
                         Modifier.padding(top = 6.dp),
