@@ -256,6 +256,14 @@ async def build_services():
         svc.device_control = device_mod.DeviceControl(svc.hub, store, fcm=fcm, google=google if gcfg.enabled else None,
                                                       default_tz=settings.timezone)
         device_mod.configure(svc.device_control)
+        # foto in chat e PDF scansionati: il modello di visione guarda (photo.py)
+        from alfred_agents.photo import PhotoReader
+        try:
+            svc.photo = PhotoReader() if os.getenv("GROQ_API_KEY") else None
+        except Exception:  # noqa: BLE001 — senza, le foto in chat rispondono «non attiva»
+            log.exception("Lettura delle foto non disponibile")
+            svc.photo = None
+        drive_docs.photo = svc.photo
         # correzioni al riconoscimento del cibo, passate alle analisi successive (alfred_food/corrections.py)
         from alfred_food.corrections import FoodCorrections
         svc.food_corrections = FoodCorrections(store.db)

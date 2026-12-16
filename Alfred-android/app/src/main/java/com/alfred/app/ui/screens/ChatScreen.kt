@@ -84,6 +84,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.outlined.PhotoCamera
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -229,7 +232,7 @@ fun ChatScreen(vm: MainViewModel, padding: PaddingValues, onPushToTalk: () -> Un
         }
 
         ChatInputBar(
-            onSend = { vm.sendChat(it) },
+            onSend = { text, image -> vm.sendChat(text, image) },
             onMic = onPushToTalk,
         )
     }
@@ -280,7 +283,20 @@ private fun MessageBubble(
                 if (msg.research != null) ResearchBubble(msg.research) { onOpenResearch(msg.research) }
                 else if (msg.report != null) ReportBubble(msg.report) { onOpenReport(msg.report) }
                 else if (msg.recipe != null) RecipeBubble(msg.recipe) { onOpenRecipe(msg.recipe) }
-                else Text(msg.text, style = MaterialTheme.typography.bodyLarge)
+                else {
+                    msg.image?.let { bytes ->
+                        val bmp = remember(msg.id) {
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }
+                        bmp?.let {
+                            androidx.compose.foundation.Image(it, contentDescription = "Foto",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.padding(bottom = 4.dp).size(220.dp)
+                                    .clip(RoundedCornerShape(10.dp)))
+                        }
+                    }
+                    if (msg.text.isNotBlank()) Text(msg.text, style = MaterialTheme.typography.bodyLarge)
+                }
                 msg.suggestion?.let { s ->
                     Row(
                         Modifier.padding(top = 6.dp),
@@ -454,12 +470,58 @@ private fun ListeningBanner(partial: String) {
 }
 
 @Composable
-private fun ChatInputBar(onSend: (String) -> Unit, onMic: () -> Unit) {
+private fun ChatInputBar(onSend: (String, ByteArray?) -> Unit, onMic: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
+    // foto da allegare («cos'è questo?»): fotocamera o galleria, ridotta a ~1024 px e JPEG < 400 KB
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var photo by remember { mutableStateOf<ByteArray?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    val shot = remember { java.io.File(context.cacheDir, "foto").apply { mkdirs() }.let { java.io.File(it, "chat.jpg") } }
+    fun load(uri: android.net.Uri) = scope.launch {
+        photo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.alfred.app.ui.food.FoodImages.fromUri(context, uri)?.let { com.alfred.app.ui.food.FoodImages.jpeg(it) }
+        }
+    }
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) load(android.net.Uri.fromFile(shot))
+    }
+    val gallery = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) load(uri) }
+    photo?.let { bytes ->
+        val bmp = remember(bytes) { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+        Row(Modifier.padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            bmp?.let {
+                androidx.compose.foundation.Image(it, "Foto da mandare", contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("Scrivi o di' la domanda (es. «cos'è?»), poi invia", style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = { photo = null }) { Text("Togli", color = TextSecondary) }
+        }
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(52.dp)) {
+                Icon(Icons.Outlined.PhotoCamera, contentDescription = "Manda una foto", tint = TextSecondary)
+            }
+            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Scatta una foto") }, onClick = {
+                    menu = false
+                    camera.launch(androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", shot))
+                })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Dalla galleria") }, onClick = {
+                    menu = false
+                    gallery.launch(androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                })
+            }
+        }
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = Color.White,
@@ -482,10 +544,10 @@ private fun ChatInputBar(onSend: (String) -> Unit, onMic: () -> Unit) {
             )
         }
         Spacer(Modifier.width(6.dp))
-        val empty = text.isBlank()
+        val empty = text.isBlank() && photo == null
         IconButton(
             onClick = {
-                if (empty) onMic() else { onSend(text); text = "" }
+                if (empty) onMic() else { onSend(text, photo); text = ""; photo = null }
             },
             colors = IconButtonDefaults.iconButtonColors(containerColor = Orange, contentColor = Color.White),
             modifier = Modifier.size(52.dp),

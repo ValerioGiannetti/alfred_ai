@@ -132,6 +132,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 34 | `svc = AlfredService(settings, store, memory, registry, brain, graph, …)` | **`service.py · AlfredService`**: il centro di tutto. Contiene `self.hub` (connessioni aperte), `self.user_locks` (un turno alla volta per utente), `self.seen` (messaggi già elaborati), `self.overview` (quadro della giornata) |
 | 35 | `contacts.hub = svc.hub`, `svc.drive_docs = drive_docs` | la rubrica deve poter scrivere al telefono; la sessione legge la Biblioteca appena l'utente ricollega Google (`on_google_connected`) |
 | 35b | `svc.device_control = DeviceControl(svc.hub, store, fcm, google)` + `start()` | `device_control.py`: comandi al telefono (sveglie, timer, «Non disturbare») via WebSocket o Firebase, e il ciclo del silenzioso negli impegni ([SVEGLIE_E_SILENZIOSO.md](SVEGLIE_E_SILENZIOSO.md)) |
+| 35b1 | `svc.photo = PhotoReader()`, `drive_docs.photo = svc.photo` | `photo.py`: foto in chat descritte dal modello di visione e PDF scansionati letti pagina per pagina ([FOTO_IN_CHAT.md](FOTO_IN_CHAT.md)) |
 | 35b2 | `svc.food_corrections = FoodCorrections(store.db)` | `alfred_food/corrections.py`: correzioni al riconoscimento del cibo, passate alle foto successive |
 | 35c | `svc.places = Places(store.db, svc)`, `svc.overview.places = svc.places` | `places.py`: luoghi dell'utente, arrivi e partenze dal telefono, regole `place.enter`/`place.exit` e avvisi già pronti; il quadro sa dove sei ([LUOGHI.md](LUOGHI.md)) |
 | 36 | `delegate_mod.configure(svc.delegate, …)` | il tool `ingaggia_esperto` chiamerà `svc.delegate` (sezione 8) |
@@ -254,6 +255,8 @@ Chiamato da `handle_raw` per `chat.message`.
 3. `async with self.user_locks[user.id]`: **un turno alla volta per utente**. Un secondo messaggio aspetta che
    finisca il primo.
 4. Manda `chat.typing {typing: true, agent: "Alfred"}`.
+4b. Se il messaggio ha una **foto** (`image`), `photo.py · PhotoReader.describe` la fa descrivere al modello di
+   visione e `attach_description` aggiunge la descrizione al testo. Da qui in poi è un messaggio normale.
 5. `traces.mark_correction(...)`: se il testo è un «no, intendevo…», la risposta precedente viene segnata come
    sbagliata.
 6. **`_run_turn(...)`**: il lavoro vero (5.2) → `results, turn`.
