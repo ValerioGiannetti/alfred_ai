@@ -183,3 +183,62 @@ def test_maps_key_falls_back_to_places_key(monkeypatch):
     monkeypatch.delenv("GOOGLE_MAPS_API_KEY")
     monkeypatch.delenv("GOOGLE_PLACES_API_KEY")
     assert lb.Travel().key == ""
+
+
+def test_traffic_level():
+    assert lb.traffic_level(21, 20) == "scorrevole"
+    assert lb.traffic_level(25, 20) == "un po' di traffico"
+    assert lb.traffic_level(31, 20) == "intenso"
+    assert lb.traffic_level(52, 40) == "un po' di traffico"   # +12 su 40: sotto il 35% e sotto i 14 min
+    assert lb.traffic_level(25, None) is None
+
+
+class _Route:
+    def __init__(self, r):
+        self.r, self.key = r, "k"
+
+    async def route(self, o, d, mode, depart_at=None):
+        self.args = (o, d, mode)
+        return self.r
+
+
+class _PlacesT(_Places):
+    def __init__(self, saved=None, here=None, geo=None, phone=(45.0, 9.0, 10)):
+        self.saved, self.here, self.geo, self.phone = saved or [], here, geo, phone
+
+    async def find(self, uid, name):
+        return [p for p in self.saved if p["name"].lower() == name.lower() or p.get("kind") == name.lower()]
+
+    async def geocode(self, address):
+        return self.geo
+
+    async def phone_position(self, uid):
+        return self.phone
+
+
+def _lb_with(places, route):
+    svc, _ = _svc(datetime.now(Z))
+    svc.places = places
+    return lb.LeaveBy(svc, travel=_Route(route))
+
+
+def test_traffic_to_saved_home_with_google():
+    casa = {"name": "Casa", "kind": "casa", "lat": 45.2, "lng": 9.2}
+    leave = _lb_with(_PlacesT(saved=[casa]), {"minutes": 28, "static": 20, "km": 14.2, "source": "google"})
+    out = asyncio.run(leave.traffic("fam_u1", "casa"))
+    assert out.startswith("Verso Casa: 28 min in auto con il traffico di adesso (a strada libera 20 min, +8 min)")
+    assert "Traffico: un po' di traffico" in out and "maps/dir" in out
+
+
+def test_traffic_without_google_says_so():
+    leave = _lb_with(_PlacesT(geo=(45.3, 9.3, "Via Roma")), {"minutes": 25, "static": None, "km": 18, "source": "osrm"})
+    out = asyncio.run(leave.traffic("fam_u1", "via Roma 1, Milano"))
+    assert "senza traffico in tempo reale" in out and "Routes API" in out
+
+
+def test_traffic_unknown_home_and_already_there():
+    leave = _lb_with(_PlacesT(), None)
+    assert "questa è casa mia" in asyncio.run(leave.traffic("fam_u1", "casa"))
+    casa = {"name": "Casa", "kind": "casa", "lat": 45.0, "lng": 9.0}
+    leave = _lb_with(_PlacesT(saved=[casa]), None)
+    assert asyncio.run(leave.traffic("fam_u1", "")) == "Sei già a Casa."

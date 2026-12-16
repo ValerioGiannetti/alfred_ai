@@ -20,6 +20,8 @@ CASES: list[dict] = [
     {"text": "Cosa devo mettere in valigia per Amsterdam?", "exp": ["viaggi"]},
     {"text": "Cercami un volo Roma Barcellona per il 20 gennaio", "exp": ["viaggi"]},
     {"text": "Il mio Frecciarossa 9541 è in ritardo?", "exp": ["viaggi"]},
+    {"text": "Sto tornando a casa, c'è traffico?", "exp": ["viaggi"]},
+    {"text": "C'è traffico respinto sul server?", "exp": ["devops"]},
     {"text": "Fammi un itinerario di 3 giorni in Val d'Orcia", "exp": ["viaggi"]},
     {"text": "Il passaporto mi scade a marzo, posso andare a New York a febbraio?", "exp": ["viaggi"], "alt": [["pratiche"], ["viaggi", "pratiche"]]},
     # --- agenda

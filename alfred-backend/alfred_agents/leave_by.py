@@ -75,6 +75,19 @@ def maps_url(dest: tuple[float, float], mode: str) -> str:
         {"api": 1, "destination": f"{dest[0]:.5f},{dest[1]:.5f}", "travelmode": MAPS_MODE.get(mode, "driving")})
 
 
+def traffic_level(minutes: int, static: int | None) -> str | None:
+    """Traffico dalla differenza tra tempo di adesso e tempo a strada libera (Google): scorrevole, un po' di
+    traffico, intenso. None = non si sa (senza Google o non in auto)."""
+    if not static:
+        return None
+    delay = minutes - static
+    if delay <= max(3, 0.10 * static):
+        return "scorrevole"
+    if delay >= max(10, 0.35 * static):
+        return "intenso"
+    return "un po' di traffico"
+
+
 def departure(start: datetime, travel_min: int, margin_min: int) -> datetime:
     return start - timedelta(minutes=travel_min + margin_min)
 
@@ -98,7 +111,7 @@ class Travel:
     def __init__(self, key: str | None = None, http: httpx.AsyncClient | None = None):
         self.key = key if key is not None else maps_key()
         self.http = http
-        self._cache: dict[tuple, tuple[float, tuple[int, str]]] = {}
+        self._cache: dict[tuple, tuple[float, dict]] = {}
 
     async def _client(self):
         return self.http or httpx.AsyncClient(timeout=12)
@@ -106,6 +119,12 @@ class Travel:
     async def minutes(self, origin: tuple[float, float], dest: tuple[float, float], mode: str = "auto",
                       depart_at: datetime | None = None) -> tuple[int, str] | None:
         """(minuti, fonte) oppure None se nessun servizio risponde."""
+        r = await self.route(origin, dest, mode, depart_at)
+        return (r["minutes"], r["source"]) if r else None
+
+    async def route(self, origin: tuple[float, float], dest: tuple[float, float], mode: str = "auto",
+                    depart_at: datetime | None = None) -> dict | None:
+        """{minutes, static (minuti a strada libera, solo Google in auto), km, source} oppure None."""
         k = (round(origin[0], 3), round(origin[1], 3), round(dest[0], 3), round(dest[1], 3), mode)
         hit = self._cache.get(k)
         if hit and time.time() - hit[0] < 600:
@@ -121,7 +140,7 @@ class Travel:
                 self._cache.pop(next(iter(self._cache)))
         return res
 
-    async def _google(self, origin, dest, mode, depart_at) -> tuple[int, str] | None:
+    async def _google(self, origin, dest, mode, depart_at) -> dict | None:
         body: dict[str, Any] = {
             "origin": {"location": {"latLng": {"latitude": origin[0], "longitude": origin[1]}}},
             "destination": {"location": {"latLng": {"latitude": dest[0], "longitude": dest[1]}}},
@@ -133,13 +152,18 @@ class Travel:
         http = await self._client()
         try:
             r = await http.post(ROUTES_URL, json=body, headers={
-                "X-Goog-Api-Key": self.key, "X-Goog-FieldMask": "routes.duration,routes.distanceMeters"})
+                "X-Goog-Api-Key": self.key,
+                "X-Goog-FieldMask": "routes.duration,routes.staticDuration,routes.distanceMeters"})
             r.raise_for_status()
             routes = r.json().get("routes") or []
             if not routes:
                 return None
             secs = int(str(routes[0]["duration"]).rstrip("s"))
-            return max(1, math.ceil(secs / 60)), "google"
+            static = routes[0].get("staticDuration")
+            return {"minutes": max(1, math.ceil(secs / 60)), "source": "google",
+                    "static": max(1, math.ceil(int(str(static).rstrip("s")) / 60)) if static and mode == "auto"
+                    else None,
+                    "km": round(int(routes[0].get("distanceMeters") or 0) / 1000, 1) or None}
         except (httpx.HTTPError, ValueError, KeyError) as e:
             # il motivo senza la chiave (la chiave sta negli header, non nell'URL)
             log.warning("Google Routes non disponibile (%s): uso il calcolo gratuito", type(e).__name__)
@@ -148,20 +172,22 @@ class Travel:
             if self.http is None:
                 await http.aclose()
 
-    async def _fallback(self, origin, dest, mode) -> tuple[int, str] | None:
+    async def _fallback(self, origin, dest, mode) -> dict | None:
         straight = distance_m(origin, dest)
+        est = {"static": None, "km": round(straight * 1.3 / 1000, 1), "source": "stima"}
         if mode == "piedi":
-            return max(1, math.ceil(straight * 1.3 / (5000 / 60))), "stima"
+            return {**est, "minutes": max(1, math.ceil(straight * 1.3 / (5000 / 60)))}
         if mode == "bici":
-            return max(1, math.ceil(straight * 1.3 / (15000 / 60))), "stima"
+            return {**est, "minutes": max(1, math.ceil(straight * 1.3 / (15000 / 60)))}
         http = await self._client()
         try:
             r = await http.get(OSRM_URL.format(a=origin[1], b=origin[0], c=dest[1], d=dest[0]),
                                params={"overview": "false"}, headers={"User-Agent": "Alfred-famiglia/1.0"})
             r.raise_for_status()
-            secs = float(r.json()["routes"][0]["duration"])
-            mins = math.ceil(secs * 1.25 / 60)
-            return max(1, math.ceil(mins * 1.5) if mode == "mezzi" else mins), "osrm"
+            route = r.json()["routes"][0]
+            mins = math.ceil(float(route["duration"]) * 1.25 / 60)
+            return {"minutes": max(1, math.ceil(mins * 1.5) if mode == "mezzi" else mins), "static": None,
+                    "km": round(float(route.get("distance") or 0) / 1000, 1) or None, "source": "osrm"}
         except (httpx.HTTPError, ValueError, KeyError, IndexError) as e:
             log.warning("OSRM non disponibile (%s)", type(e).__name__)
             return None
@@ -387,6 +413,53 @@ class LeaveBy:
                                                     "minutes": st["travel"], "event_id": ev.get("id"),
                                                     "day": now.date().isoformat()})
 
+    async def traffic(self, uid: str, destination: str, mode: str | None = None) -> str:
+        """Per il tool `traffico`: quanto ci vuole adesso da dove sei a un luogo salvato o a un indirizzo."""
+        prefs = self.prefs(await self.svc.store.settings(uid))
+        mode = mode if mode in MODES else prefs["mode"]
+        places = getattr(self.svc, "places", None)
+        if places is None:
+            return "I luoghi non sono attivi su questo server."
+        dest_name = destination.strip() or "casa"
+        saved = await places.find(uid, dest_name)
+        if saved:
+            dest, dest_name = (saved[0]["lat"], saved[0]["lng"]), saved[0]["name"]
+        else:
+            g = await places.geocode(dest_name)
+            if g is None:
+                hint = " Se è casa tua, segnala prima con «questa è casa mia»." if dest_name.lower() in (
+                    "casa", "a casa", "lavoro", "ufficio") else ""
+                return f"Non trovo «{dest_name}» tra i tuoi luoghi né come indirizzo.{hint}"
+            dest = (g[0], g[1])
+        cur = await places.current(uid)
+        if cur is not None:
+            origin = (cur["place"]["lat"], cur["place"]["lng"])
+        else:
+            pos = await places.phone_position(uid)
+            if isinstance(pos, str):
+                return f"Non so dove sei adesso: {pos}."
+            origin = (pos[0], pos[1])
+        if distance_m(origin, dest) < NEAR_M:
+            return f"Sei già a {dest_name}."
+        z = await self._tz(uid)
+        r = await self.travel.route(origin, dest, mode, datetime.now(z))
+        if r is None:
+            return "Non riesco a calcolare il percorso adesso: i servizi di navigazione non rispondono."
+        link = maps_url(dest, mode)
+        km = f", {r['km']} km" if r.get("km") else ""
+        level = traffic_level(r["minutes"], r.get("static"))
+        if level is not None:
+            extra = r["minutes"] - r["static"]
+            usual = f" (a strada libera {r['static']} min, +{extra} min)" if extra > 0 else ""
+            return (f"Verso {dest_name}: {r['minutes']} min {MODE_IT[mode]} con il traffico di adesso{usual}{km}. "
+                    f"Traffico: {level}. Dato di Google Maps. Navigazione: {link}")
+        if mode == "auto":
+            why = ("la chiave di Google non c'è o non ha la Routes API" if r["source"] != "google"
+                   else "Google non ha dato il confronto")
+            return (f"Verso {dest_name}: circa {r['minutes']} min in auto{km}, ma senza traffico in tempo reale "
+                    f"({why}): è una stima a strada libera con un po' di margine. Navigazione: {link}")
+        return f"Verso {dest_name}: circa {r['minutes']} min {MODE_IT[mode]}{km}. Navigazione: {link}"
+
     async def explain(self, uid: str, title_hint: str | None = None) -> str:
         """Per il tool: quando devo uscire per il prossimo impegno (o per quello indicato)."""
         settings = await self.svc.store.settings(uid)
@@ -490,4 +563,26 @@ async def avvisi_partenza(attivi: bool | None = None, mezzo: str | None = None, 
             f"margine, tempi calcolati {traffic}.")
 
 
-LEAVE_TOOLS = [quando_uscire, avvisi_partenza]
+class TrafficInput(BaseModel):
+    destinazione: str = Field(default="casa", description="luogo salvato (casa, lavoro, palestra…) oppure un "
+                                                          "indirizzo; vuoto = casa")
+    mezzo: str | None = Field(default=None, description="auto | piedi | mezzi | bici; vuoto = quello delle "
+                                                        "impostazioni")
+
+
+@tool(args_schema=TrafficInput)
+async def traffico(destinazione: str = "casa", mezzo: str | None = None) -> str:
+    """Traffico e tempo di viaggio ADESSO da dove sei a un luogo (casa, lavoro, un indirizzo): minuti con il
+    traffico, quanto in più rispetto a strada libera, livello del traffico e link per navigare. Usala per «c'è
+    traffico?», «sto tornando a casa, come sono le strade?», «quanto ci metto ad arrivare in ufficio?». Riporta
+    i numeri così come sono, senza stimarli."""
+    from .tools import _turn
+    if _lb is None:
+        return "Il calcolo dei percorsi non è attivo su questo server."
+    m = (mezzo or "").strip().lower()
+    m = {"macchina": "auto", "a piedi": "piedi", "treno": "mezzi", "bus": "mezzi", "metro": "mezzi",
+         "bicicletta": "bici"}.get(m, m) or None
+    return await _lb.traffic(_turn().user_id, destinazione, m)
+
+
+LEAVE_TOOLS = [quando_uscire, avvisi_partenza, traffico]

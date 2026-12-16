@@ -42,6 +42,33 @@ partenza».
 **Cosa si salva:** solo, per oggi, quali avvisi sono già partiti (`leave_sent`). Nessuna cronologia di posizioni
 o percorsi. La posizione del telefono resta in memoria per 25 minuti, poi si butta.
 
+## «C'è traffico?» (tool `traffico`)
+
+«Sto tornando a casa, c'è traffico?», «quanto ci metto ad arrivare in ufficio?», «come sono le strade verso
+Milano?».
+
+- `LeaveBy.traffic(uid, destinazione, mezzo)`:
+  - **destinazione**: prima i luoghi salvati, cercati per nome o per tipo (casa, lavoro); poi un indirizzo
+    (Nominatim). Vuoto = casa;
+  - **partenza**: il luogo segnato in cui sei, altrimenti la posizione del telefono in quel momento.
+- `Travel.route` restituisce `minutes` (con il traffico), `static` (a strada libera, solo Google e solo in auto),
+  `km` e `source`. Il campo `routes.staticDuration` viene chiesto a Google insieme alla durata.
+- `traffic_level(minutes, static)`:
+  - **scorrevole**: ritardo fino a 3 minuti o al 10%;
+  - **intenso**: almeno 10 minuti e almeno il 35%;
+  - **un po' di traffico**: in mezzo.
+- Senza Google (chiave assente o Routes API non permessa) la risposta lo dice: è una stima a strada libera.
+- Il tool ce l'hanno Alfred, Agenda e Viaggi. Le frasi «c'è traffico», «traffico verso/per…», «come sono le
+  strade», «quanto ci metto ad arrivare/andare/tornare» aggiungono l'esperto Viaggi (`routing_cues.CUES`).
+  «Traffico respinto», o traffico insieme a server, container o sito, resta a DevOps (`EXCLUDE["viaggi"]`).
+  Volutamente non sono frasi «di Alfred» (`ALFRED_OWN`), perché quelle spegnerebbero gli altri esperti: «sto
+  tornando a casa, cosa manca nella spesa?» deve restare alla Spesa.
+
+## Niente doppioni con i consigli
+
+Il consiglio «Ora di prepararsi» (`advisor.py`, segnale `leave` di `overview.signals`) faceva lo stesso lavoro di
+«esci adesso». `proactive._advice` ora lo salta quando gli avvisi di partenza sono accesi.
+
 ## Regole «quando… allora…»
 
 Nuovo evento `leave.time` in `triggers.py`. La condizione `contains` filtra per parole del titolo o del luogo.

@@ -79,7 +79,10 @@ CUES: dict[str, re.Pattern] = {
     "concierge": _rx(r"ristorant\w*", r"pizzeri\w*", r"trattori\w*", r"osteri\w*", r"sushi", r"prenota(?:mi)? un "
                      r"tavolo", r"concert\w*", r"mostr[ae] (?:d'arte|a|in)", r"aperitiv\w*", r"cosa (?:fare|faccio|"
                      r"facciamo) stasera", r"serata (?:a|in|fuori)", r"cinema", r"teatro"),
-    "viaggi": _rx(r"viaggi\w*", r"vacanz\w*", r"vol[oi] (?:per|da|a)", r"aere\w*", r"tren[oi]",
+    "viaggi": _rx(r"c'è (?:molto |tanto )?traffico", r"traffico (?:per|verso|in|sulla|sull'|sul|a|al|alla|in "
+                  r"tangenziale|in autostrada)\b", r"come (?:sono|è) (?:le strade|la strada|il traffico)",
+                  r"quanto ci (?:metto|vuole|impiego) (?:ad?|per) (?:arrivare|andare|tornare)",
+                  r"viaggi\w*", r"vacanz\w*", r"vol[oi] (?:per|da|a)", r"aere\w*", r"tren[oi]",
                   r"frecciarossa", r"italo", r"itinerari\w*", r"valigia", r"weekend (?:a|in|fuori)"),
     "istruzione": _rx(r"ripass\w*", r"percors\w* di studio", r"insegnami", r"interrogazion\w*", r"compiti",
                       r"flashcard", r"quiz", r"esam\w* di (?:\w+)", r"preparare l'esame", r"voglio imparare",
@@ -114,6 +117,9 @@ EXCLUDE: dict[str, re.Pattern] = {
     "cuoco": re.compile(r"\bricett\w* (?:del|della|dal|dalla) (?:piano|dieta|programma)\b", _I),
     # "esami del sangue", "esame della vista": medicina, non studio
     "istruzione": re.compile(r"\besam\w* (?:del|della|di) (?:sangue|vista|urine|laboratorio)\b", _I),
+    # «traffico respinto», «c'è traffico sul server»: è DevOps, non la strada
+    "viaggi": re.compile(r"\btraffico\b[^.?!]*\b(?:server|caddy|container\w*|respint\w*|richieste|banda|rete|sito)\b"
+                         r"|\b(?:server|caddy|container\w*|sito)\b[^.?!]*\btraffico\b", _I),
     # "albero di Natale", "trave" in un racconto: solo calcoli
     "meccanica": re.compile(r"\b(?:albero di natale|legno della trave)\b", _I),
 }

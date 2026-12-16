@@ -419,7 +419,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .device_control import DEVICE_TOOLS
     from .places import PLACE_TOOLS
     from .week_planner import WEEK_TOOLS
-    from .leave_by import LEAVE_TOOLS
+    from .leave_by import LEAVE_TOOLS, traffico
     from .subscriptions import SUBS_TOOLS
     from .app_notifications import NOTIFY_TOOLS, spese_dalle_notifiche
     from .goals import GOAL_TOOLS
@@ -453,7 +453,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
                  + ([search_recipes] if _recipes is not None else []),
         "finanze": fin.FINANCE_TOOLS + SUBS_TOOLS + [spese_dalle_notifiche],
         # Viaggi: cerca posti col concierge (prenota solo con conferma) e mette il viaggio in agenda con conferma
-        "viaggi": tt.TRAVEL_TOOLS + [search_concierge, propose_booking, at.propose_calendar_event],
+        "viaggi": tt.TRAVEL_TOOLS + [search_concierge, propose_booking, at.propose_calendar_event, traffico],
         # Istruzione: percorsi, schede di ripasso, blocchi di studio in agenda (con conferma)
         "istruzione": st.STUDY_TOOLS + [at.propose_calendar_event, *KNOWLEDGE_TOOLS, deep_research, site_crawl],
         # Pratiche: fonti ufficiali, scadenze (quelle di Casa), lettere inviate per email solo con conferma
