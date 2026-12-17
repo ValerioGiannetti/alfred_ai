@@ -128,6 +128,8 @@ EXCLUDE: dict[str, re.Pattern] = {
 ALFRED_OWN = re.compile(
     r"\bricerca approfondita\b|\brapporto (?:su|sul|sulla|sui)\b|\banalisi approfondita\b|\bdeep web\b"
     r"|\bautorizzazion\w*\b|\bregol[ae] (?:quando|automatic\w*)\b|\brevisione notturna\b"
+    r"|\b(?:elimina|togli|cancella|sospendi) (?:la |questa )?regola\b|\bregola n° ?\d+"
+    r"|\b(?:questo |il |quel )?promemoria\b[^.?!]*\b(?:sbagliat\w*|non serve|era solo|non (?:me )?lo voglio)"
     r"|\bquando (?:devo|dovrei) (?:uscire|partire)\b|\ba che ora (?:devo )?(?:esco|uscire|parto|partire)\b"
     r"|\bavvisi di partenza\b|\besci adesso\b"
     r"|\babitudini (?:notate|che hai notato)\b|\bche abitudini hai\b|\bcosa hai imparato di me\b"

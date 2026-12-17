@@ -433,6 +433,7 @@ async def build_services():
         await svc.triggers.setup()
         svc.triggers.run_ask = svc.run_trigger
         svc.triggers.notify = svc.notify_user
+        svc.triggers.notify_rule = svc.notify_rule     # avvisi delle regole: con il numero, in cronologia
         triggers_mod.configure(svc.triggers)
         async def _on_new_mail(uid, data):
             # avviso subito per le email davvero importanti (mail_triage), poi le regole «quando… allora…»
