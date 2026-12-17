@@ -1684,6 +1684,31 @@ class AlfredService:
                                          "notify": True})
         await self.hub.broadcast(uid, env)
 
+    async def notify_rule(self, rule: dict, title: str, text: str) -> None:
+        """Avviso di una regola «quando… allora…»: push + chat con «Non serve più», e nella CRONOLOGIA con il numero
+        della regola. Così «questo promemoria è sbagliato» / «era solo per ieri» si collega alla regola giusta."""
+        from langchain_core.messages import AIMessage
+        uid = rule["userId"]
+        pushed = await self.push(uid, title, text[:180], tag="trigger")
+        once = bool(rule.get("cond", {}).get("once"))
+        payload: dict = {"text": f"**{title}**\n{text}", "agent": "Alfred", "pushed": pushed, "notify": True}
+        if not once:   # una regola «una volta sola» si è già chiusa: niente da togliere
+            payload["suggestion"] = {"id": f"trigger-{rule['id']}", "rule": "trigger_drop",
+                                     "accept": f"Elimina la regola n° {rule['id']} «{rule['name']}»: non serve più",
+                                     "acceptLabel": "Non serve più"}
+        env = P.envelope(P.CHAT_REPLY, payload)
+        await self.hub.broadcast(uid, env)
+        note = " Era una volta sola: ora è chiusa." if once else ""
+        try:
+            await self.graph.aupdate_state(
+                {"configurable": {"thread_id": uid}},
+                {"messages": [AIMessage(content=f"[Avviso della regola n° {rule['id']} «{rule['name']}»] {text}{note}",
+                                        name=self.registry.orchestrator_name, id=env["id"],
+                                        additional_kwargs={"ts": env["ts"]})]},
+                as_node="finish")
+        except Exception:  # noqa: BLE001
+            log.exception("Avviso della regola non salvato nella cronologia")
+
     async def run_trigger(self, rule: dict, instruction: str, data: dict) -> str:
         """Regola «quando… allora…» con azione 'ask': Alfred lavora in background come se l'utente gli avesse
         scritto. Le azioni che escono chiedono conferma (turn.from_trigger), salvo autorizzazioni per le regole."""

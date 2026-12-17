@@ -182,7 +182,29 @@ def describe(event: str, cond: dict, action: str, text: str) -> str:
     elif event == "server.problem" and cond.get("contains"):
         bits.append("che riguarda " + "/".join(_words(cond["contains"])))
     what = f"avvisami: «{text}»" if action == "notify" else f"Alfred fa: «{text}»"
-    return f"Quando {when.removeprefix('quando ')} {' '.join(bits)} → {what}".replace("  ", " ")
+    out = f"Quando {when.removeprefix('quando ')} {' '.join(bits)} → {what}".replace("  ", " ")
+    return out + limits_text(cond)
+
+
+def limits_text(cond: dict) -> str:
+    """« (una volta sola, fino al 16/12)»: i limiti di durata di una regola, per card ed elenchi."""
+    bits = []
+    if cond.get("once"):
+        bits.append("una volta sola")
+    if cond.get("until"):
+        try:
+            bits.append("fino al " + date.fromisoformat(cond["until"]).strftime("%d/%m"))
+        except ValueError:
+            pass
+    return f" ({', '.join(bits)})" if bits else ""
+
+
+def expired(cond: dict, today: date) -> bool:
+    """La regola ha superato il suo «fino al» (data nel fuso dell'utente)."""
+    try:
+        return bool(cond.get("until")) and date.fromisoformat(cond["until"]) < today
+    except ValueError:
+        return False
 
 
 Runner = Callable[[dict, str, dict], Awaitable[str | None]]   # (regola, istruzione, dati) → esito
@@ -199,6 +221,8 @@ class Triggers:
         self.interval_s = interval_s
         self.run_ask: Runner | None = None       # impostati da service.AlfredService
         self.notify: Notifier | None = None
+        # avviso di una regola con il suo numero: in chat, in cronologia e con «Non serve più» (service.notify_rule)
+        self.notify_rule: Callable[[dict, str, str], Awaitable[None]] | None = None
         self._task: asyncio.Task | None = None
         self._jobs: set[asyncio.Task] = set()
 
@@ -232,16 +256,64 @@ class Triggers:
         if enabled_only:
             q += " AND enabled=1"
         cur = await self.db.execute(q + " ORDER BY id", args)
+        rows = await cur.fetchall()
         cols = ("id", "userId", "familyId", "memberId", "name", "event", "cond", "action", "text", "maxPerDay",
                 "enabled", "created", "lastFired", "firedCount")
         out = []
-        for r in await cur.fetchall():
+        today_of: dict[str, date] = {}
+        for r in rows:
             d = dict(zip(cols, r))
             d["cond"] = json.loads(d["cond"] or "{}")
             d["enabled"] = bool(d["enabled"])
             d["description"] = describe(d["event"], d["cond"], d["action"], d["text"])
+            d["expired"] = False
+            if d["cond"].get("until"):
+                if d["userId"] not in today_of:
+                    today_of[d["userId"]] = await self._today(d["userId"])
+                d["expired"] = expired(d["cond"], today_of[d["userId"]])
+                if enabled_only and d["expired"]:
+                    continue          # scaduta: non parte più (si cancella da sola dopo qualche giorno)
             out.append(d)
         return out
+
+    async def _today(self, uid: str) -> date:
+        tz = (await self.tz_of(uid)) if self.tz_of else "Europe/Rome"
+        return datetime.fromtimestamp(self.clock(), ZoneInfo(tz)).date()
+
+    async def set_limits(self, uid: str, tid: int, once: bool = False, until: str | None = None) -> bool:
+        """Solo limiti che RESTRINGONO una regola (una volta sola, fino al): non serve una nuova conferma."""
+        cur = await self.db.execute("SELECT cond FROM triggers WHERE id=? AND user_id=?", (tid, uid))
+        row = await cur.fetchone()
+        if row is None:
+            return False
+        cond = json.loads(row[0] or "{}")
+        if once:
+            cond["once"] = True
+        if until:
+            old = cond.get("until")
+            cond["until"] = min(until, old) if old else until
+        await self.db.execute("UPDATE triggers SET cond=? WHERE id=? AND user_id=?",
+                              (json.dumps(cond, ensure_ascii=False), tid, uid))
+        await self.db.commit()
+        return True
+
+    async def cleanup(self, keep_days: int = 7) -> int:
+        """Cancella le regole finite da qualche giorno: «una volta sola» già partite e «fino al» passate."""
+        gone = 0
+        for r in await self.list():
+            c = r["cond"]
+            if not (c.get("once") or c.get("until")):
+                continue
+            limit = (await self._today(r["userId"])) - timedelta(days=keep_days)
+            done_once = bool(c.get("once") and not r["enabled"] and r["lastFired"]
+                             and datetime.fromtimestamp(r["lastFired"] / 1000).date() < limit)
+            try:
+                past = bool(c.get("until")) and date.fromisoformat(c["until"]) < limit
+            except ValueError:
+                past = False
+            if done_once or past:
+                gone += int(await self.delete(r["userId"], r["id"]))
+        return gone
 
     async def set_enabled(self, uid: str, tid: int, enabled: bool) -> bool:
         cur = await self.db.execute("UPDATE triggers SET enabled=? WHERE id=? AND user_id=?", (int(enabled), tid, uid))
@@ -290,6 +362,9 @@ class Triggers:
         if cur.rowcount == 0:
             return False
         await self.db.execute("UPDATE triggers SET last_fired=?, fired_count=fired_count+1 WHERE id=?", (now, r["id"]))
+        if r["cond"].get("once"):        # «una volta sola»: chiusa subito, prima che un altro evento la rifaccia partire
+            await self.db.execute("UPDATE triggers SET enabled=0 WHERE id=?", (r["id"],))
+            log.info("Regola %s: una volta sola, chiusa", r["id"])
         await self.db.commit()
         return True
 
@@ -297,7 +372,9 @@ class Triggers:
         note, ok = None, True
         try:
             if r["action"] == "notify":
-                if self.notify:
+                if self.notify_rule:
+                    await self.notify_rule(r, "⚡ " + r["name"], fill(r["text"], data))
+                elif self.notify:
                     await self.notify(r["userId"], "⚡ " + r["name"], fill(r["text"], data))
                 note = "avviso inviato"
             elif self.run_ask:
@@ -331,6 +408,11 @@ class Triggers:
     async def tick(self) -> int:
         """Controlla gli eventi a orario. Ritorna quante regole sono partite."""
         fired = 0
+        if int(self.clock()) // 60 % 360 == 0:      # ogni 6 ore circa: via le regole finite da giorni
+            try:
+                await self.cleanup()
+            except Exception:  # noqa: BLE001
+                log.exception("Regole: pulizia non riuscita")
         rules = [r for r in await self.list(enabled_only=True) if r["event"] in ("time.daily", "pantry.expiring")]
         for r in rules:
             tz = (await self.tz_of(r["userId"])) if self.tz_of else "Europe/Rome"
@@ -393,6 +475,11 @@ class TriggerInput(BaseModel):
                                                               "(casa, lavoro, supermercato…); i luoghi si salvano "
                                                               "con segna_luogo")
     max_per_day: int = Field(default=5, ge=1, le=20)
+    una_volta: bool = Field(default=False, description="true se l'utente la vuole UNA volta sola («solo oggi», "
+                                                       "«stavolta», «domani quando esco…»): dopo il primo avviso "
+                                                       "si chiude da sola")
+    fino_al: str | None = Field(default=None, description="ultimo giorno valido, AAAA-MM-GG («solo oggi» = oggi, "
+                                                          "«per questa settimana» = domenica). Vuoto = per sempre")
 
 
 @tool(args_schema=TriggerInput)
@@ -400,9 +487,12 @@ async def trigger_create(name: str, event: str, action: str, text: str, from_con
                          subject_contains: list[str] | None = None, at: str | None = None,
                          weekdays: list[str] | None = None, days: int | None = None,
                          contains: list[str] | None = None, max_per_day: int = 5,
-                         place: list[str] | None = None) -> str:
+                         place: list[str] | None = None, una_volta: bool = False,
+                         fino_al: str | None = None) -> str:
     """Crea una regola «quando… allora…» che Alfred esegue da solo in background (l'utente la conferma con un
-    tocco). Usala quando l'utente dice "quando succede X fai Y", "ogni mattina alle…", "avvisami se…"."""
+    tocco). Usala quando l'utente dice "quando succede X fai Y", "ogni mattina alle…", "avvisami se…".
+    Un promemoria legato a UN giorno o a una volta («oggi quando esco ricordami…», «solo per stasera») NON è per
+    sempre: usa una_volta=true e fino_al con la data. Se non è chiaro se vale sempre o solo stavolta, chiedilo."""
     from . import assistant_tools as at_
     from .tools import _turn
     t = _turn()
@@ -424,6 +514,14 @@ async def trigger_create(name: str, event: str, action: str, text: str, from_con
             return "Solo gli amministratori del server possono creare regole sui problemi del server."
     if event in ("place.enter", "place.exit") and not place:
         return "Per i luoghi serve quale: casa, lavoro, supermercato o il nome di un luogo salvato."
+    if fino_al:
+        try:
+            until = date.fromisoformat(fino_al.strip()[:10])
+        except ValueError:
+            return "fino_al non valido: usa AAAA-MM-GG."
+        if until < datetime.now(ZoneInfo(t.tz or "Europe/Rome")).date():
+            return "fino_al è nel passato: la regola non partirebbe mai."
+        fino_al = until.isoformat()
     cond: dict[str, Any] = {k: v for k, v in (("from_contains", from_contains), ("subject_contains", subject_contains),
                                               ("contains", contains), ("place", place)) if v}
     if event in ("time.daily", "pantry.expiring"):
@@ -432,6 +530,10 @@ async def trigger_create(name: str, event: str, action: str, text: str, from_con
         cond["weekdays"] = [w[:3].lower() for w in weekdays]
     if event == "pantry.expiring":
         cond["days"] = 2 if days is None else days
+    if una_volta:
+        cond["once"] = True
+    if fino_al:
+        cond["until"] = fino_al
     desc = describe(event, cond, action, text)
     uid, fam = t.user_id, t.household or t.user_id.split("_")[0]
     member = uid[len(fam) + 1:] if uid.startswith(fam + "_") else uid
@@ -444,7 +546,10 @@ async def trigger_create(name: str, event: str, action: str, text: str, from_con
             return {"status": "failed", "message": f"Regola non creata: {e}"}
         return {"status": "done", "message": f"Regola n° {tid} attiva: {desc}"}
 
-    details = [desc, f"Al massimo {max_per_day} volte al giorno"]
+    details = [desc, "Una volta sola: poi si chiude da sola" if una_volta
+               else f"Al massimo {max_per_day} volte al giorno"]
+    if not una_volta and not fino_al:
+        details.append("Vale per sempre, finché non la togli")
     if action == "ask":
         details.append("Se la regola vuole inviare email o creare eventi, ti chiedo conferma ogni volta "
                        "(salvo autorizzazioni permanenti valide anche per le regole).")
@@ -461,7 +566,7 @@ async def trigger_list() -> str:
     rules = await _triggers.list(uid)
     if not rules:
         return "Nessuna regola automatica."
-    lines = [f"- n° {r['id']} «{r['name']}» {'(sospesa) ' if not r['enabled'] else ''}{r['description']} · "
+    lines = [f"- n° {r['id']} «{r['name']}» {_state(r)}{r['description']} · "
              f"partita {r['firedCount']} volte" for r in rules]
     rec = await _triggers.recent(uid, 8)
     if rec:
@@ -471,18 +576,46 @@ async def trigger_list() -> str:
     return "\n".join(lines)
 
 
+def _state(r: dict) -> str:
+    if r.get("expired"):
+        return "(scaduta) "
+    if not r["enabled"]:
+        return "(chiusa: era una volta sola) " if r["cond"].get("once") else "(sospesa) "
+    return ""
+
+
 class TriggerIdInput(BaseModel):
     trigger_id: int
-    enabled: bool | None = Field(default=None, description="true/false per riattivare/sospendere; vuoto = elimina")
+    enabled: bool | None = Field(default=None, description="true/false per riattivare/sospendere; vuoto (senza "
+                                                           "una_volta né fino_al) = elimina")
+    una_volta: bool | None = Field(default=None, description="true: da ora vale una volta sola")
+    fino_al: str | None = Field(default=None, description="AAAA-MM-GG: da ora vale fino a quel giorno")
 
 
 @tool(args_schema=TriggerIdInput)
-async def trigger_change(trigger_id: int, enabled: bool | None = None) -> str:
-    """Sospende, riattiva o elimina una regola automatica (eliminare/sospendere una regola non tocca altri dati)."""
+async def trigger_change(trigger_id: int, enabled: bool | None = None, una_volta: bool | None = None,
+                         fino_al: str | None = None) -> str:
+    """Sospende, riattiva, elimina una regola automatica, oppure la limita (una volta sola, fino a un giorno).
+    Eliminare o limitare una regola non tocca altri dati e non serve conferma. Usala anche quando l'utente dice che
+    un promemoria o una regola è sbagliato o non serve più: il numero è nell'avviso («[Avviso della regola n° …]»)
+    o in trigger_list. Se era legata a un giorno già passato, eliminala; se vale ancora ma troppo a lungo,
+    limitala. Per cambiare luogo, orario o testo: eliminala e creane una nuova con trigger_create."""
     from .tools import _turn
     if _triggers is None:
         return "Regole automatiche non disponibili."
     uid = _turn().user_id
+    if una_volta or fino_al:
+        if fino_al:
+            try:
+                fino_al = date.fromisoformat(fino_al.strip()[:10]).isoformat()
+            except ValueError:
+                return "fino_al non valido: usa AAAA-MM-GG."
+        if not await _triggers.set_limits(uid, trigger_id, bool(una_volta), fino_al):
+            return "Regola non trovata."
+        if enabled is not None:
+            await _triggers.set_enabled(uid, trigger_id, enabled)
+        r = next((x for x in await _triggers.list(uid) if x["id"] == trigger_id), None)
+        return f"Regola n° {trigger_id} aggiornata: {r['description'] if r else ''}"
     if enabled is None:
         return f"Regola n° {trigger_id} eliminata." if await _triggers.delete(uid, trigger_id) else "Regola non trovata."
     ok = await _triggers.set_enabled(uid, trigger_id, enabled)
