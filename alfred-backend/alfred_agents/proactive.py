@@ -296,10 +296,15 @@ class ProactiveEngine:
         data = await self.svc.overview.get(uid, tz, now)
         label = self.svc.registry.label
         text = overview_text(data)
+        skip = set()
+        if getattr(self.svc, "leave_by", None) is not None:   # «esci adesso» acceso: niente doppione «leave»
+            from .leave_by import LeaveBy
+            if LeaveBy.prefs(await self.svc.store.settings(uid))["on"]:
+                skip.add("leave")
         return [Suggestion(f"advisor:{s.kind}", f"advisor:{s.key}", a.title, a.text(s), a.accept(s),
                            a.accept_label, label(a.agent), signal=s, overview=text,
                            act=a.act(s) if a.act else None, urgent=s.kind in ("leave", "train"))
-                for s, a in advisable(signals(data), now.hour * 60 + now.minute)]
+                for s, a in advisable([s for s in signals(data) if s.kind not in skip], now.hour * 60 + now.minute)]
 
     async def _unanswered(self, uid: str, now: datetime, st: dict) -> list[Suggestion]:
         """Email importante (già segnalata) senza una tua risposta da UNANSWERED_DAYS giorni: proposta di bozza.
