@@ -1852,6 +1852,9 @@ class AlfredService:
         res["goal_state"] = take_step_state(step["id"])
         if res.get("error"):
             return res
+        from .goals import NOTHING_NEW
+        if step.get("repeatDays") and NOTHING_NEW.match(res.get("message") or ""):
+            return res        # ricerca periodica senza novità: solo nel diario, niente chat né notifica
         label = self.registry.label(expert)
         head = f"🎯 {g['title']} · passo {step['idx'] + 1}: {step['title']}"
         res["message"] = f"**{head}**\n{res.get('message') or 'Fatto.'}"
