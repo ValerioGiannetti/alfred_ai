@@ -34,6 +34,9 @@ PRICES: dict[str, tuple[float, float]] = {
     "llama-3.1-8b-instant": (0.05, 0.08),
     "meta-llama/llama-4-scout-17b-16e-instruct": (0.11, 0.34),
     "moonshotai/kimi-k2-instruct-0905": (1.00, 3.00),
+    # riserva Cerebras (fallback.py), listino pay-as-you-go di novembre 2026
+    "qwen-3.8-27b": (0.99, 1.49),
+    "gpt-oss-120b": (0.35, 0.75),
 }
 DEFAULT_PRICE = (0.33, 0.71)
 

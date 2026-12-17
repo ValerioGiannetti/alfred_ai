@@ -23,6 +23,7 @@ SECRET_NAMES = (
     "GROQ_API_KEY", "GOOGLE_CLIENT_SECRET", "ALFRED_SECRET_KEY", "QDRANT_API_KEY", "TAVILY_API_KEY",
     "GOOGLE_PLACES_API_KEY", "GOOGLE_MAPS_API_KEY", "TICKETMASTER_API_KEY", "SPOONACULAR_API_KEY", "USDA_API_KEY", "SERPAPI_API_KEY",
     "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GITHUB_TOKEN", "FINANCE_API_TOKEN", "LOCAL_LLM_KEY", "BODY_GPU_TOKEN",
+    "FALLBACK_LLM_KEY",
 )
 LABELS = {
     "GROQ_API_KEY": "Groq", "GOOGLE_CLIENT_SECRET": "Google OAuth (client secret)",
@@ -32,7 +33,7 @@ LABELS = {
     "SPOONACULAR_API_KEY": "Spoonacular", "USDA_API_KEY": "USDA", "SERPAPI_API_KEY": "SerpAPI",
     "GEMINI_API_KEY": "Gemini", "ANTHROPIC_API_KEY": "Anthropic", "GITHUB_TOKEN": "GitHub",
     "FINANCE_API_TOKEN": "app di finanza", "LOCAL_LLM_KEY": "endpoint dei modelli (RunPod)",
-    "BODY_GPU_TOKEN": "worker GPU del corpo 3D",
+    "BODY_GPU_TOKEN": "worker GPU del corpo 3D", "FALLBACK_LLM_KEY": "modello di riserva (Cerebras)",
 }
 # forme tipiche delle chiavi, per trovarle nei log anche se non sono le nostre attuali
 PATTERNS = {
