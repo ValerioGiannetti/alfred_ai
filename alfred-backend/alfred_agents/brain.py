@@ -437,7 +437,8 @@ class GroqBrain:
         from model_profiles import profile_for
         fmt = StructuredFormatter(self.settings, llm=self.fast)
         fmt.strict = profile_for(self.settings.fast_model).strict_json
-        return _Robust(self.fast.with_structured_output(model), fmt, model)
+        from .fallback import guarded
+        return _Robust(guarded(self.fast.with_structured_output(model), self._fb_struct(model)), fmt, model)
 
     def __init__(self, settings, registry, tools: dict[str, list]):
         from langchain.agents import create_agent
@@ -459,6 +460,18 @@ class GroqBrain:
             fast_kwargs["reasoning_effort"] = settings.fast_reasoning_effort
         self.fast = ChatGroq(model=settings.fast_model, temperature=0, max_tokens=2048, max_retries=2, **fast_kwargs,
                              **meter("smistamento"))
+        # modello di riserva (fallback.py): se Groq non risponde, stesso lavoro su un altro fornitore
+        from .fallback import FallbackConfig, FallbackMiddleware, guarded, make_llm
+        self.fallback_cfg = FallbackConfig()
+        fb_worker = make_llm(self.fallback_cfg, temperature=settings.temperature, max_tokens=settings.max_tokens)
+        fb_fast = make_llm(self.fallback_cfg, fast=True, temperature=0, max_tokens=2048, agent="smistamento")
+        self._fb_worker = fb_worker
+        self._mw = [FallbackMiddleware(fb_worker)] if fb_worker is not None else []
+        self.worker_call = guarded(self.worker, fb_worker)
+        self.fast_call = guarded(self.fast, fb_fast)
+        self._fb_struct = (lambda m: fb_fast.with_structured_output(m)) if fb_fast is not None else (lambda m: None)
+        if fb_worker is not None:
+            log.info("Modello di riserva attivo: %s (%s)", self.fallback_cfg.model, self.fallback_cfg.url)
 
         # nomi degli esperti elencati nello schema; refusi ed etichette li corregge route_model, i nomi
         # irriconoscibili li scarta route() (con un secondo tentativo se non resta nessun esperto)
@@ -468,8 +481,10 @@ class GroqBrain:
         from model_profiles import profile_for
         fast_fmt = StructuredFormatter(settings, llm=self.fast)
         fast_fmt.strict = profile_for(settings.fast_model).strict_json
-        self.router = _Robust(self.fast.with_structured_output(self.route_model), fast_fmt, self.route_model)
-        self.learner = _Robust(self.fast.with_structured_output(Learned), fast_fmt, Learned)
+        self.router = _Robust(guarded(self.fast.with_structured_output(self.route_model),
+                                      self._fb_struct(self.route_model)), fast_fmt, self.route_model)
+        self.learner = _Robust(guarded(self.fast.with_structured_output(Learned), self._fb_struct(Learned)),
+                               fast_fmt, Learned)
         # Gli esperti lavorano con i loro tool e scrivono la risposta in testo. Per nutrizione e allenamento
         # la risposta viene poi convertita in ExpertOut da un "formatter" con output strutturato (json_schema,
         # strict se il modello lo supporta): niente piani enormi dentro una chiamata di funzione, che con
@@ -480,12 +495,13 @@ class GroqBrain:
         for name, skill in registry.experts.items():
             # tool tolleranti: True/"3"/'["a"]' scritti "alla Python" non fanno più fallire la chiamata su Groq
             self.agents[name] = create_agent(self.worker, tools=lenient_tools(tools.get(name, [])),
-                                             system_prompt=skill.prompt, name=name)
+                                             system_prompt=skill.prompt, name=name, middleware=self._mw)
         self.formatter = StructuredFormatter(settings)
         # Alfred in prima persona (saluti, cultura generale, attualità): con i tool del sapere se configurati
         chat_tools = tools.get(registry.orchestrator_name, [])
         self.chat_agent = (create_agent(self.worker, tools=lenient_tools(chat_tools),
-                                        system_prompt=registry.orchestrator.prompt, name=registry.orchestrator_name)
+                                        system_prompt=registry.orchestrator.prompt, name=registry.orchestrator_name,
+                                        middleware=self._mw)
                            if chat_tools else None)
         # esperti con un modello nostro (EXPERT_MODELS): stesso prompt e stessi tool, altro motore.
         # Se il server locale è spento o sbaglia, risponde l'agente Groq qui sopra (run_expert / chat).
@@ -533,7 +549,7 @@ class GroqBrain:
             skill = self.registry.skills.get(name)
             prompt = skill.prompt if skill is not None else self.registry.orchestrator.prompt
             self._steady[key] = create_agent(llm, tools=lenient_tools(self._tools.get(name, [])),
-                                             system_prompt=prompt, name=name)
+                                             system_prompt=prompt, name=name, middleware=self._mw)
         return self._steady[key]
 
     async def _invoke_agent(self, agent, msgs: list[BaseMessage], name: str) -> dict:
@@ -719,7 +735,7 @@ class GroqBrain:
                     raise
                 log.warning("Alfred: chiamata a un tool non valida, rispondo senza tool (%s)", str(e)[:200])
         msgs = [SystemMessage(content=prompt), *turn]
-        reply = await self.worker.ainvoke(msgs)
+        reply = await self.worker_call.ainvoke(msgs)
         CHAT_TRACE.set(make_trace(prompt, name, self.settings.model, [*turn, reply]))
         return _text(reply.content)
 
@@ -727,7 +743,7 @@ class GroqBrain:
         if getattr(self, "_plain_agent", None) is None:
             from langchain.agents import create_agent
             self._plain_agent = create_agent(self.worker, tools=[], system_prompt=self.registry.orchestrator.prompt,
-                                             name=self.registry.orchestrator_name)
+                                             name=self.registry.orchestrator_name, middleware=self._mw)
         return self._plain_agent
 
     async def learn(self, user_text, reply, profile, today=None) -> Learned:
@@ -751,7 +767,7 @@ class GroqBrain:
         s = self.registry.skills.get(skill)
         msgs = [SystemMessage(content=s.prompt if s else self.registry.orchestrator.prompt),
                 HumanMessage(content=f"{instruction}\n\n[Dati]\n{data}")]
-        return clean_reply(_text((await self.worker.ainvoke(msgs)).content))
+        return clean_reply(_text((await self.worker_call.ainvoke(msgs)).content))
 
     async def recipe(self, title, detail, kcal, profile) -> RecipeOut:
         skill = self.registry.skills.get("nutritionist")
@@ -789,4 +805,4 @@ class GroqBrain:
                                      "in italiano, concrete: cosa è andato bene e UNA correzione prioritaria "
                                      "(usa i 'faults' se presenti). Niente elenchi.\n"
                                      + json.dumps(data, ensure_ascii=False))]
-        return _text((await self.fast.ainvoke(msgs)).content)
+        return _text((await self.fast_call.ainvoke(msgs)).content)
