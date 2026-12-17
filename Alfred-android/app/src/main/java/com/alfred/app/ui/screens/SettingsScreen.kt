@@ -804,8 +804,17 @@ private fun AppNotifySection() {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val resumed by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     var tick by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var showAll by remember { mutableStateOf(false) }
     val enabled = remember(resumed) { com.alfred.app.notify.AppNotifyPrefs.listenerEnabled(context) }
-    val apps = remember(resumed, tick) { com.alfred.app.notify.AppNotifyPrefs.seen(context) }
+    // tutte le app installate (con icona) + quelle viste: letto fuori dal thread dell'interfaccia
+    val rows by androidx.compose.runtime.produceState(
+        initialValue = emptyList<com.alfred.app.notify.AppNotifyPrefs.AppRow>(), resumed, tick,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.alfred.app.notify.AppNotifyPrefs.rows(context)
+        }
+    }
 
     Section("Notifiche delle app", Icons.Outlined.NotificationsActive) {
         Text(
@@ -823,32 +832,56 @@ private fun AppNotifySection() {
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
-        if (enabled && apps.isEmpty()) {
-            Text("Le app compariranno qui quando ricevi una loro notifica.",
-                style = MaterialTheme.typography.bodySmall, color = TextSecondary, modifier = Modifier.padding(top = 6.dp))
+        androidx.compose.material3.OutlinedTextField(
+            value = query, onValueChange = { query = it }, singleLine = true,
+            placeholder = { Text("Cerca un'app") },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+        val q = query.trim().lowercase()
+        val filtered = if (q.isNotEmpty()) rows.filter { it.label.lowercase().contains(q) || it.pkg.contains(q) }
+        else rows.filter { showAll || it.group < 2 }
+        val titles = mapOf(0 to "Attive", 1 to "Viste di recente", 2 to "Tutte le altre app")
+        var lastGroup = -1
+        filtered.forEach { row ->
+            if (q.isEmpty() && row.group != lastGroup) {
+                lastGroup = row.group
+                Text(titles.getValue(row.group), style = MaterialTheme.typography.labelMedium, color = TextSecondary,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+            }
+            AppCategoryRow(row.pkg, row.label, row.category) { tick++ }
         }
-        apps.forEach { (pkg, label) ->
-            var open by remember(pkg) { mutableStateOf(false) }
-            val cat = remember(pkg, tick) { com.alfred.app.notify.AppNotifyPrefs.category(context, pkg) }
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Box {
-                    TextButton(onClick = { open = true }) {
-                        Text(com.alfred.app.notify.NotificationRules.label(cat),
-                            color = if (cat == com.alfred.app.notify.NotificationRules.IGNORE) TextSecondary else Orange)
-                    }
-                    androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                        com.alfred.app.notify.NotificationRules.CATEGORIES.forEach { c ->
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(com.alfred.app.notify.NotificationRules.label(c)) },
-                                onClick = {
-                                    com.alfred.app.notify.AppNotifyPrefs.setCategory(context, pkg, c)
-                                    open = false
-                                    tick++
-                                },
-                            )
-                        }
-                    }
+        if (q.isEmpty()) {
+            val others = rows.count { it.group == 2 }
+            if (others > 0) TextButton(onClick = { showAll = !showAll }) {
+                Text(if (showAll) "Nascondi le altre app" else "Mostra tutte le app ($others)", color = Orange)
+            }
+        } else if (filtered.isEmpty()) {
+            Text("Nessuna app trovata.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun AppCategoryRow(pkg: String, label: String, cat: String, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var open by remember(pkg) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Box {
+            TextButton(onClick = { open = true }) {
+                Text(com.alfred.app.notify.NotificationRules.label(cat),
+                    color = if (cat == com.alfred.app.notify.NotificationRules.IGNORE) TextSecondary else Orange)
+            }
+            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                com.alfred.app.notify.NotificationRules.CATEGORIES.forEach { c ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(com.alfred.app.notify.NotificationRules.label(c)) },
+                        onClick = {
+                            com.alfred.app.notify.AppNotifyPrefs.setCategory(context, pkg, c)
+                            open = false
+                            onChanged()
+                        },
+                    )
                 }
             }
         }
