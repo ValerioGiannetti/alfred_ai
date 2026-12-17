@@ -44,6 +44,11 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <!-- Notifiche delle app: elenco delle app con un'icona (solo i nomi), notify/AppNotifyPrefs.installedApps -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <!-- Health Connect (app separata fino ad Android 13) -->
         <package android:name="com.google.android.apps.healthdata" />
     </queries>

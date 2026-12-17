@@ -24,10 +24,11 @@ class AppNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val pkg = sbn.packageName ?: return
-        if (pkg == packageName || sbn.isOngoing) return
+        if (pkg == packageName) return
+        AppNotifyPrefs.markSeen(this, pkg)        // anche le app con sole notifiche permanenti finiscono nell'elenco
+        if (sbn.isOngoing) return                 // …ma quelle notifiche non si leggono
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-        AppNotifyPrefs.markSeen(this, pkg)
         val cat = AppNotifyPrefs.category(this, pkg)
         if (cat == NotificationRules.IGNORE) return
         val ex = n.extras ?: return
@@ -64,6 +65,16 @@ class AppNotificationListener : NotificationListenerService() {
         scope.launch {
             runCatching { DeviceCommands.postEvent(applicationContext, "app.notification", payload) }
                 .onFailure { Log.w("AppNotifications", "Non inviata: ${it.message}") }
+        }
+    }
+
+    /** Appena collegato: segna come viste le app con notifiche già nella tendina (solo i nomi, non le legge). */
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        scope.launch {
+            runCatching { activeNotifications }.getOrNull()?.forEach { sbn ->
+                sbn.packageName?.takeIf { it != packageName }?.let { AppNotifyPrefs.markSeen(applicationContext, it) }
+            }
         }
     }
 
