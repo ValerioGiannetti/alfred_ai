@@ -72,6 +72,8 @@ data class ChatMessage(
     val rateable: Boolean = false,
     /** Ricerca approfondita appena finita, come card che apre il rapporto. */
     val research: com.alfred.app.net.ResearchItem? = null,
+    /** Piano di business appena salvato, come card (Apri · PDF). */
+    val business: com.alfred.app.net.BusinessPlan? = null,
 )
 
 /** Stato dell'analisi della foto del cibo (una alla volta). */
@@ -767,6 +769,35 @@ class AlfredRepository(
         return sent
     }
 
+    // ---------- piani di business ----------
+
+    private val _businessPlans = MutableStateFlow<List<com.alfred.app.net.BusinessPlan>?>(null)
+    val businessPlans: StateFlow<List<com.alfred.app.net.BusinessPlan>?> = _businessPlans.asStateFlow()
+    /** Piano aperto con sintesi e tabelle (arriva con business.item dopo business.get). */
+    private val _openBusiness = MutableStateFlow<com.alfred.app.net.BusinessPlan?>(null)
+    val openBusiness: StateFlow<com.alfred.app.net.BusinessPlan?> = _openBusiness.asStateFlow()
+    private var wantedBusiness: Long? = null
+
+    fun requestBusinessPlans() { socket.send(Envelope(type = MsgType.BUSINESS_REQUEST)) }
+
+    fun openBusiness(id: Long) {
+        wantedBusiness = id
+        if (!socket.send(Envelope.of(MsgType.BUSINESS_GET, com.alfred.app.net.BusinessRef(id)))) {
+            scope.launch { _errors.emit("Serve la connessione per aprire il piano") }
+        }
+    }
+
+    fun closeBusiness() { wantedBusiness = null; _openBusiness.value = null }
+
+    /** op: "delete" (dopo la conferma nell'app) oppure "drive" (PDF in Drive › Alfred › Business). */
+    fun businessOp(id: Long, op: String) {
+        if (!socket.send(Envelope.of(MsgType.BUSINESS_UPDATE, com.alfred.app.net.BusinessRef(id, op)))) {
+            scope.launch { _errors.emit("Serve la connessione") }
+            return
+        }
+        if (op == "delete" && wantedBusiness == id) closeBusiness()
+    }
+
     // ---------- ricerche approfondite ----------
 
     private val _researches = MutableStateFlow<List<com.alfred.app.net.ResearchItem>?>(null)
@@ -1114,6 +1145,7 @@ class AlfredRepository(
         requestStudy()
         requestProjects()
         requestResearches()
+        requestBusinessPlans()
         if (pendingHealthClear &&
             socket.send(Envelope.of(MsgType.HEALTH_SYNC, com.alfred.app.net.HealthSyncPayload(clear = true)))) {
             pendingHealthClear = false
@@ -1289,6 +1321,20 @@ class AlfredRepository(
                     if (it.any { m -> m.id == env.id }) it
                     else it + ChatMessage(env.id, r.title ?: r.question, fromMe = false, ts = env.ts,
                         agent = "Ricerca", research = r)
+                }
+            }
+            MsgType.BUSINESS_LIST -> env.decodePayload<com.alfred.app.net.BusinessList>()?.let { l ->
+                _businessPlans.value = l.plans
+                _openBusiness.value?.let { o -> l.plans.firstOrNull { it.id == o.id }?.let { n ->
+                    _openBusiness.value = n.copy(markdown = o.markdown) } }
+            }
+            MsgType.BUSINESS_ITEM -> env.decodePayload<com.alfred.app.net.BusinessPlan>()?.let { b ->
+                if (wantedBusiness == b.id) _openBusiness.value = b
+            }
+            MsgType.BUSINESS_CARD -> env.decodePayload<com.alfred.app.net.BusinessPlan>()?.let { b ->
+                _messages.update {
+                    if (it.any { m -> m.id == env.id }) it
+                    else it + ChatMessage(env.id, b.title, fromMe = false, ts = env.ts, agent = "Business", business = b)
                 }
             }
             MsgType.PROJECTS_DATA -> env.decodePayload<com.alfred.app.net.ProjectsData>()?.let { _projects.value = it }

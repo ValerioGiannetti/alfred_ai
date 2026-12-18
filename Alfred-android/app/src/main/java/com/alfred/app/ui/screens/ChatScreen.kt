@@ -101,6 +101,12 @@ fun ChatScreen(vm: MainViewModel, padding: PaddingValues, onPushToTalk: () -> Un
     openResearch?.let { r ->
         ResearchSheet(r, onDismiss = { vm.closeResearch() }, onSave = { vm.researchOp(r.id, "save") })
     }
+    val openBusiness by vm.openBusiness.collectAsStateWithLifecycle()
+    val businessPdf = rememberBusinessPdfAction(vm.settings.collectAsStateWithLifecycle().value)
+    openBusiness?.let { b ->
+        BusinessSheet(b, onDismiss = { vm.closeBusiness() }, onPdf = { businessPdf(b, false) },
+            onShare = { businessPdf(b, true) }, onDrive = { vm.businessOp(b.id, "drive") })
+    }
     askWhy?.let { m ->
         // chiuso toccando fuori o con "indietro": il 👎 vale lo stesso, senza commento
         WhyDialog(onDismiss = { vm.rateMessage(m.id, -1); askWhy = null },
@@ -168,6 +174,8 @@ fun ChatScreen(vm: MainViewModel, padding: PaddingValues, onPushToTalk: () -> Un
                             MessageBubble(msg, showTail, onAnswer = { ok -> vm.answerSuggestion(msg.id, ok) },
                                 onOpenRecipe = { openRecipe = it }, onOpenReport = { openReport = it },
                                 onOpenResearch = { vm.showResearch(it.id) },
+                                onOpenBusiness = { vm.showBusiness(it.id) },
+                                onBusinessPdf = { businessPdf(it, false) },
                                 onRate = { r ->
                                     if (r == -1 && msg.rating != -1) askWhy = msg   // 👎: chiedi cosa non andava
                                     else vm.rateMessage(msg.id, r)
@@ -247,11 +255,13 @@ private fun MessageBubble(
     onOpenReport: (com.alfred.app.net.MonthlyReport) -> Unit = {},
     onRate: (Int) -> Unit = {},
     onOpenResearch: (com.alfred.app.net.ResearchItem) -> Unit = {},
+    onOpenBusiness: (com.alfred.app.net.BusinessPlan) -> Unit = {},
+    onBusinessPdf: (com.alfred.app.net.BusinessPlan) -> Unit = {},
 ) {
     val bg = if (msg.fromMe) OrangeLight else Color.White
     // si giudicano le risposte di testo degli esperti (non le card, le proposte o i miei messaggi)
     val rateable = msg.rateable && !msg.fromMe && !msg.agent.isNullOrBlank() && msg.suggestion == null && msg.recipe == null &&
-        msg.report == null && msg.research == null
+        msg.report == null && msg.research == null && msg.business == null
     val tail = BubbleShape.TailWidth
     Row(
         Modifier
@@ -280,7 +290,9 @@ private fun MessageBubble(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                if (msg.research != null) ResearchBubble(msg.research) { onOpenResearch(msg.research) }
+                if (msg.business != null) BusinessBubble(msg.business, onOpen = { onOpenBusiness(msg.business) },
+                    onPdf = { onBusinessPdf(msg.business) })
+                else if (msg.research != null) ResearchBubble(msg.research) { onOpenResearch(msg.research) }
                 else if (msg.report != null) ReportBubble(msg.report) { onOpenReport(msg.report) }
                 else if (msg.recipe != null) RecipeBubble(msg.recipe) { onOpenRecipe(msg.recipe) }
                 else {

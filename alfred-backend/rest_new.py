@@ -312,6 +312,11 @@ async def build_services():
         from alfred_agents import research as research_mod
         svc.researches = research_mod.ResearchStore(store.db)
         await svc.researches.setup()
+        # piani di business salvati: sezione Business, PDF e copia su Drive (business_plans.py)
+        from alfred_agents import business_plans as bplans_mod
+        svc.business_plans = bplans_mod.BusinessPlans(store.db)
+        await svc.business_plans.setup()
+        bplans_mod.configure(svc.business_plans)
         from pathlib import Path as _Path
         svc.files_root = _Path(settings.projects_dir) if settings.projects_dir else None
         research_mod.configure(research_mod.ResearchRunner(
@@ -755,6 +760,21 @@ def create_app(services=build_services) -> FastAPI:
         name, data = found
         return Response(content=data, media_type="application/pdf", headers={
             "Cache-Control": "private, no-store", "Content-Disposition": f'inline; filename="{name}"'})
+
+    @app.get("/files/business/{plan_id}.pdf")
+    async def business_file(plan_id: int, authorization: str | None = Header(default=None)):
+        """PDF di un piano di business (business_pdf.py), generato al volo, solo del proprietario."""
+        auth: Authenticator = app.state.auth
+        svc: AlfredService = app.state.alfred
+        user = auth.authenticate(authorization)
+        if user is None:
+            raise HTTPException(status_code=401)
+        r = await svc.business_plans.get(user.id, plan_id) if svc.business_plans is not None else None
+        if r is None:
+            raise HTTPException(status_code=404)
+        from alfred_agents.business_pdf import build, file_name
+        return Response(content=build(r), media_type="application/pdf", headers={
+            "Cache-Control": "private, no-store", "Content-Disposition": f'inline; filename="{file_name(r)}"'})
 
     @app.get("/files/body/{scan_id}/{fname}")
     async def body_file(scan_id: int, fname: str, authorization: str | None = Header(default=None)):

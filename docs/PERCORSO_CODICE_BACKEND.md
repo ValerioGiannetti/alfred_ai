@@ -141,6 +141,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 35d | `svc.leave_by = LeaveBy(svc)` + `start()` | `leave_by.py`: «esci adesso». Prossimo impegno con un luogo → tempo di viaggio (Google Routes con traffico se c'è `GOOGLE_MAPS_API_KEY` o, in mancanza, `GOOGLE_PLACES_API_KEY`; altrimenti OSRM) → avvisi «tra poco», «esci adesso» con Naviga, «sei in ritardo»; evento delle regole `leave.time`; tool `traffico` per «c'è traffico verso casa?» ([ESCI_ADESSO.md](ESCI_ADESSO.md)) |
 | 36 | `delegate_mod.configure(svc.delegate, …)` | il tool `ingaggia_esperto` chiamerà `svc.delegate` (sezione 8) |
 | 37 | `research_mod.configure(ResearchRunner(…))` | ricerche approfondite in background |
+| 37b | `svc.business_plans = BusinessPlans(store.db)` + `setup()` + `bplans_mod.configure(…)` | `business_plans.py`: piani di business salvati dal tool `salva_piano_business`, con le tabelle calcolate da `conti_startup` dello stesso turno; versioni per progetto ([PIANI_BUSINESS.md](PIANI_BUSINESS.md)) |
 | 38 | `usage_mod.METER.setup(store.db)` | contatore di token e costi |
 | 39 | `cad_tools.configure_progress(svc.cad_progress)` | avanzamento dell'ologramma «in costruzione» |
 | 40 | `svc.bodyscans`, `body_tools.configure(…)` | scansione del corpo |
@@ -219,6 +220,7 @@ Le voci principali:
 | `shopping.*`, `pantry.*` | `on_shopping`, `on_pantry` | spesa e dispensa (poi `broadcast_family`) |
 | `study.*`, `projects.*`, `documents.*`, `trip.*` | `on_study`, `on_projects`, … | schermate dell'app |
 | `goals.*`, `autonomy.*` | `on_goals`, `on_autonomy` | obiettivi, autorizzazioni, regole |
+| `research.*`, `business.*` | `on_research`, `on_business` | ricerche approfondite; piani di business (elenco, piano completo, elimina, «Salva su Drive» con `business_to_drive`) |
 | `health.sync`, `contacts.*` | `on_health`, `on_contacts` | dati dal telefono |
 | `device.result`, `device.settings`, `place.event`, `app.notification` | `on_device` (→ `Places.event` per i luoghi, → `AppNotifications.handle` per le notifiche delle altre app) | esito di un comando al telefono (sveglia, timer, «Non disturbare»), impostazioni del telefono |
 | `device.register` | `store.register_device` | token FCM per le push |
@@ -430,7 +432,9 @@ Chiamato da `on_chat`, e anche da `_run_delegated` e dai passi degli obiettivi.
    - se il messaggio era vocale, `payload["speak"] = voice.spoken_text(...)` è la versione breve da leggere ad
      alta voce;
    - poi `hub.reply(conn, chat.reply {...})`.
-3. **Le card.** Locali del concierge (`turn.cards`) e ricette (`turn.recipe_cards`).
+3. **Le card.** Locali del concierge (`turn.cards`), ricette (`turn.recipe_cards`), PDF dello Studio
+   (`turn.study_pdf`) e piano di business appena salvato (`turn.business_plan` → `business.card` in chat e
+   `business.list` aggiornata).
 4. **Le liste cambiate.** Quando il `Turn` le segnala (spesa, dispensa, viaggi, studio, progetti), le versioni
    aggiornate vanno a tutti i telefoni dell'utente o della famiglia.
 5. **Le azioni.** `turn.auto_actions` diventano card «fatto da solo» con Annulla; `turn.proposals` diventano card
@@ -628,6 +632,7 @@ Sono in `create_app`. Tutti, tranne `/health` e `/oauth/...`, chiedono `Authoriz
 | `GET /voice/models`, `GET /voice/models/<nome>.zip` | modelli Vosk per l'app (`voice_models.py`) |
 | `GET /app/android/latest.json`, `/app/android/alfred.apk` | aggiornamento automatico dell'app |
 | `GET /files/cad/…`, `/files/pcb/…`, `/files/study/…`, `/files/body/…` | file generati: modelli 3D, schede PCB, PDF di studio, scansioni |
+| `GET /files/business/<id>.pdf` | PDF di un piano di business, generato al volo da `business_pdf.py` (solo del proprietario) |
 | `GET /usage` | consumi AI |
 | `POST /device/event` | il telefono con l'app chiusa manda l'esito di un comando, le impostazioni un arrivo/uscita da un luogo (`place.event`) o una notifica di un'altra app già riconosciuta (`app.notification`) → `svc.on_device` |
 | `WS /ws/agent` | la chat e tutto il resto (sezione 3) |

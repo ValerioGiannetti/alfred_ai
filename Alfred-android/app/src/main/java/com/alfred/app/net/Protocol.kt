@@ -120,6 +120,12 @@ object MsgType {
     const val RESEARCH_LIST = "research.list"
     const val RESEARCH_ITEM = "research.item"
     const val RESEARCH_CARD = "research.card"
+    const val BUSINESS_REQUEST = "business.request"
+    const val BUSINESS_GET = "business.get"
+    const val BUSINESS_UPDATE = "business.update"
+    const val BUSINESS_LIST = "business.list"
+    const val BUSINESS_ITEM = "business.item"
+    const val BUSINESS_CARD = "business.card"
     const val APP_UPDATE = "app.update"            // server → app: versione nuova dell'APK (AppUpdater)
     const val CHAT_TYPING = "chat.typing"
     const val CHAT_ACK = "chat.ack"
@@ -1657,3 +1663,31 @@ data class ProjectPcb(
     val warnings: List<String> = emptyList(),
     val folder: String = "",
 )
+
+// ---------- piani di business salvati (backend business_plans.py) ----------
+
+/** Un piano: le cifre chiave le calcola il server dalle ipotesi (conti_startup), non il modello. */
+@Serializable
+data class BusinessPlan(
+    val id: Long,
+    val title: String,
+    val version: Int = 1,
+    val project: String = "",
+    val created: Long = 0,
+    /** cassa necessaria (punto più basso della cassa), in € */
+    val cash: Double = 0.0,
+    /** mese in cui si rientra dell'investimento; null = non entro l'orizzonte */
+    val payback: Int? = null,
+    /** pareggio: unità o clienti al mese; null = mai (prezzo sotto il costo) */
+    val breakEven: Double? = null,
+    val marginPct: Double = 0.0,
+    val onDrive: Boolean = false,
+    /** solo con business.get: sintesi e tabelle in markdown */
+    val markdown: String? = null,
+)
+
+@Serializable
+data class BusinessList(val plans: List<BusinessPlan> = emptyList())
+
+@Serializable
+data class BusinessRef(val id: Long, val op: String? = null)

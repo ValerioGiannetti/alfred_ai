@@ -243,6 +243,7 @@ class AlfredService:
         self.health = health         # riepiloghi da Health Connect (solo se l'utente li condivide)
         self.traces = traces         # tracce e giudizi per addestrare gli esperti (traces.py)
         self.researches = None       # ricerche approfondite (research.py), collegate all'avvio
+        self.business_plans = None   # piani di business salvati (business_plans.py)
         self.files_root = None       # cartella dei file sul server (PROJECTS_DIR)
         self.fcm = fcm
         self.household = household
@@ -353,6 +354,8 @@ class AlfredService:
             await self.on_feedback(conn, env)
         elif t in (P.RESEARCH_REQUEST, P.RESEARCH_GET, P.RESEARCH_UPDATE):
             await self.on_research(conn, env)
+        elif t in (P.BUSINESS_REQUEST, P.BUSINESS_GET, P.BUSINESS_UPDATE):
+            await self.on_business(conn, env)
         elif t == P.PLAN_DELETE:   # dal pulsante "Elimina programma" (l'app ha già chiesto conferma)
             domain = env["payload"].get("domain")
             if domain in ("nutrition", "training"):
@@ -612,6 +615,12 @@ class AlfredService:
             await self.hub.broadcast_family(conn.user.family_id, await self._shopping_env(conn.user.family_id))
         if turn.study_pdf is not None:      # il Tutor ha preparato il PDF del corso o una scheda di esercizi
             await self.hub.reply(conn, P.envelope(P.STUDY_PDF, turn.study_pdf))
+        if turn.business_plan is not None:  # piano di business salvato: card in chat (Apri · PDF)
+            await self.hub.reply(conn, P.envelope(P.BUSINESS_CARD, turn.business_plan))
+            if self.business_plans is not None:
+                from .business_plans import BusinessPlans
+                items = [BusinessPlans.app_item(x) for x in await self.business_plans.list(conn.user.id)]
+                await self.hub.broadcast(conn.user.id, P.envelope(P.BUSINESS_LIST, {"plans": items}))
         if turn.study_changed and self.study is not None:
             await self.hub.broadcast(conn.user.id, await self._study_env(conn))
         if turn.projects_changed and self.projects is not None:
@@ -1540,6 +1549,66 @@ class AlfredService:
             await self.hub.broadcast(uid, P.envelope(P.RESEARCH_ITEM, ResearchStore.app_item(r, with_report=True)))
         else:
             await conn.send(P.error("Operazione non valida", "bad_request", "research"))
+
+    async def on_business(self, conn: Connection, env: dict) -> None:
+        """Sezione Business dell'app: elenco, piano completo, elimina, salva su Drive (business_plans.py)."""
+        if self.business_plans is None:
+            await conn.send(P.error("Piani di business non disponibili", "unavailable", "business"))
+            return
+        from .business_plans import BusinessPlans
+        uid, t, p = conn.user.id, env["type"], env.get("payload") or {}
+
+        async def send_list():
+            items = [BusinessPlans.app_item(x) for x in await self.business_plans.list(uid)]
+            await self.hub.broadcast(uid, P.envelope(P.BUSINESS_LIST, {"plans": items}))
+
+        if t == P.BUSINESS_REQUEST:
+            items = [BusinessPlans.app_item(x) for x in await self.business_plans.list(uid)]
+            await conn.send(P.envelope(P.BUSINESS_LIST, {"plans": items}))
+            return
+        try:
+            pid = int(p["id"])
+        except (KeyError, TypeError, ValueError):
+            await conn.send(P.error("Dati non validi", "bad_request", "business"))
+            return
+        r = await self.business_plans.get(uid, pid)
+        if r is None:
+            await conn.send(P.error("Piano non trovato", "not_found", "business"))
+            return
+        if t == P.BUSINESS_GET:
+            await conn.send(P.envelope(P.BUSINESS_ITEM, BusinessPlans.app_item(r, full=True)))
+        elif p.get("op") == "delete":           # l'app ha già chiesto conferma
+            await self.business_plans.delete(uid, pid)
+            await send_list()
+        elif p.get("op") == "drive":
+            msg = await self.business_to_drive(uid, r)
+            await conn.send(P.envelope(P.CHAT_REPLY, {"text": msg, "agent": "Business", "notify": False}))
+            await send_list()
+        else:
+            await conn.send(P.error("Operazione non valida", "bad_request", "business"))
+
+    async def business_to_drive(self, uid: str, r: dict) -> str:
+        """PDF del piano in Drive › Alfred › Business (permesso drive.file: solo file creati da Alfred)."""
+        google = getattr(self, "google", None)
+        if google is None or not getattr(google, "enabled", False):
+            return "Google non è collegato: collegalo nelle Impostazioni per salvare su Drive."
+        import tempfile
+        from pathlib import Path
+
+        from .business_pdf import build, file_name
+        try:
+            drive = google.drive
+            root = await drive.find_folder(uid, "Alfred") or await drive.create_folder(uid, "Alfred")
+            folder = await drive.find_folder(uid, "Business", root) or await drive.create_folder(uid, "Business", root)
+            with tempfile.TemporaryDirectory() as d:
+                path = Path(d) / file_name(r)
+                path.write_bytes(build(r))
+                res = await drive.upload(uid, path, folder, "application/pdf")
+            await self.business_plans.set_drive(uid, r["id"], res.get("id", ""))
+            return f"Salvato su Drive in Alfred › Business: {path.name}"
+        except Exception as e:  # noqa: BLE001
+            log.exception("Piano non salvato su Drive")
+            return f"Non sono riuscito a salvarlo su Drive ({type(e).__name__}). Riprova o ricollega Google."
 
     async def save_research_file(self, uid: str, r: dict) -> str | None:
         """Rapporto come file .md: nel progetto dell'Officina indicato, altrimenti in progetti/<utente>/ricerche/."""
