@@ -443,24 +443,28 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
                          ht.recipe_show, _delete_tool("nutrition", "alimentare"), web_search]
                         + ([search_recipes] if _recipes else []),
         "personal_trainer": [calculate_bmi, body_scans, _delete_tool("training", "di allenamento"), web_search],
-        "concierge": [search_concierge, propose_booking],
+        # ricerca sul web (Tavily) a chi lavora con fatti che cambiano: prezzi, annunci, disponibilità, regole.
+        # Serve anche agli OBIETTIVI, i cui passi li fa sempre un esperto (goals.py)
+        "concierge": [search_concierge, propose_booking, web_search, site_crawl],
         "agenda": at.AGENDA_TOOLS + auto_tools + DEVICE_TOOLS + PLACE_TOOLS + LEAVE_TOOLS,
         "comunicazioni": at.MAIL_TOOLS + CONTACT_TOOLS + auto_tools,
         "briefing": at.BRIEFING_TOOLS + [news_today],
-        "spesa": ht.SHOPPING_TOOLS,
-        "casa": ht.HOME_TOOLS + [t for t in auto_tools if t.name.startswith("trigger_")],
+        "spesa": ht.SHOPPING_TOOLS + [web_search, site_crawl],
+        "casa": ht.HOME_TOOLS + [t for t in auto_tools if t.name.startswith("trigger_")] + [web_search, site_crawl],
         "cuoco": ht.CHEF_TOOLS + [ht.pantry_update, ht.shopping_add, meal_add]
                  + ([search_recipes] if _recipes is not None else []),
-        "finanze": fin.FINANCE_TOOLS + SUBS_TOOLS + [spese_dalle_notifiche],
+        "finanze": fin.FINANCE_TOOLS + SUBS_TOOLS + [spese_dalle_notifiche, web_search, deep_research, site_crawl],
         # Viaggi: cerca posti col concierge (prenota solo con conferma) e mette il viaggio in agenda con conferma
-        "viaggi": tt.TRAVEL_TOOLS + [search_concierge, propose_booking, at.propose_calendar_event, traffico],
+        "viaggi": tt.TRAVEL_TOOLS + [search_concierge, propose_booking, at.propose_calendar_event, traffico,
+                                     web_search, deep_research, site_crawl],
         # Istruzione: percorsi, schede di ripasso, blocchi di studio in agenda (con conferma)
         "istruzione": st.STUDY_TOOLS + [at.propose_calendar_event, *KNOWLEDGE_TOOLS, deep_research, site_crawl],
         # Pratiche: fonti ufficiali, scadenze (quelle di Casa), lettere inviate per email solo con conferma
         "pratiche": pw.PAPERWORK_TOOLS + [ht.home_tasks, ht.home_task_add, at.search_email, at.read_email,
                                           at.read_attachment, at.propose_email, at.propose_calendar_event]
                     + ANALYZE_TOOLS + MANAGE_TOOLS + [t for t in SUBS_TOOLS if t.name in ("abbonamenti",
-                                                                                         "segna_abbonamento")],
+                                                                                         "segna_abbonamento")]
+                    + [web_search, deep_research, site_crawl],
         "devops": dv.DEVOPS_TOOLS + auto_tools + REVIEW_TOOLS + CLEANUP_TOOLS + BACKUP_TOOLS,
         # Officina: progetti da costruire, con datasheet e documentazione come fonti
         # + laboratorio 3D (CAD build123d), missioni di scoperta e il calcolatore; le verifiche di resistenza vere

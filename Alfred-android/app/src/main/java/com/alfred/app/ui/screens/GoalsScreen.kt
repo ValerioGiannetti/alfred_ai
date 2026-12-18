@@ -109,13 +109,18 @@ private fun stepMark(s: GoalStep) = when (s.status) {
     "done" -> "✓"; "skipped" -> "–"; "running" -> "⟳"; "waiting" -> "⏳"; else -> "○"
 }
 
-private fun stepWhen(s: GoalStep): String = when (s.status) {
-    "waiting" -> if (s.waitKind == "email") "aspetta una mail da ${s.waitValue}" +
-        (s.waitUntil?.let { " (fino al ${fmt(it)})" } ?: "")
-    else "riprende il ${s.waitUntil?.let { fmt(it) } ?: "?"}"
-    "todo" -> "il ${fmt(s.due)}"
-    "running" -> "in corso"
-    else -> ""
+private fun stepWhen(s: GoalStep): String {
+    val base = when (s.status) {
+        "waiting" -> if (s.waitKind == "email") "aspetta una mail da ${s.waitValue}" +
+            (s.waitUntil?.let { " (fino al ${fmt(it)})" } ?: "")
+        else "riprende il ${s.waitUntil?.let { fmt(it) } ?: "?"}"
+        "todo" -> "il ${fmt(s.due)}"
+        "running" -> "in corso"
+        else -> ""
+    }
+    val every = s.repeatDays?.takeIf { it > 0 && s.status in setOf("todo", "running", "waiting") }
+        ?.let { "↻ ogni $it giorni" }
+    return listOfNotNull(base.ifEmpty { null }, every).joinToString(" · ")
 }
 
 @Composable

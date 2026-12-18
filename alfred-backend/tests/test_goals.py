@@ -276,3 +276,99 @@ async def test_passo_in_corso_riparte_dopo_un_riavvio(store):
     assert await store.due_steps(int(store.clock())) == []
     await store.setup()                                       # riavvio del server
     assert len(await store.due_steps(int(store.clock()))) == 1
+
+
+# ---------------------------------------------------------------------------- passi che si ripetono
+async def _repeating_goal(store, every=3, deadline=None, then_offset=None):
+    now = store.clock()
+    steps = [{"title": "cerca annunci", "expert": "viaggi", "instruction": "annunci auto usate", "due": int(now),
+              "repeat_days": every}]
+    if then_offset is not None:
+        steps.append({"title": "proponi la migliore", "expert": "finanze", "instruction": "scegli",
+                      "due": int(now + then_offset)})
+    return await store.create(UID, "Auto per marzo", "Auto scelta", deadline, steps)
+
+
+async def test_passo_si_ripete_con_la_storia_e_senza_doppioni(store):
+    steps = Steps()
+    r, _ = await _runner(store, steps)
+    gid = await _repeating_goal(store, every=3)
+    assert await r.tick() == [gid]
+    g = await store.get(UID, gid)
+    s = g["steps"][0]
+    assert s["status"] == "todo" and s["repeatDays"] == 3 and "fatto il passo 1" in s["history"]
+    assert any("Lo rifaccio il" in x["text"] for x in g["log"])
+    assert await r.tick() == []                                  # non prima di 3 giorni
+    store.clock.t += 3 * 86400 + 60
+    assert await r.tick() == [gid]
+    # la seconda volta l'esperto sa cosa ha già trovato e che deve segnalare solo le novità
+    assert "si RIPETE ogni 3 giorni" in steps.tasks[1] and "Già trovato" in steps.tasks[1]
+    assert "fatto il passo 1" in steps.tasks[1]
+
+
+async def test_ripetizione_si_ferma_alla_scadenza_o_al_passo_dopo(store):
+    now = store.clock()
+    g = {"deadline": datetime.fromtimestamp(now + 2 * 86400, TZ).strftime("%Y-%m-%d"),
+         "steps": [{"idx": 0, "status": "running", "due": int(now)}]}
+    step = {"idx": 0, "repeatDays": 3}
+    assert gm.next_repeat(g, step, int(now), TZ) is None                 # oltre la scadenza
+    g2 = {"deadline": None, "steps": [{"idx": 0, "status": "running", "due": int(now)},
+                                       {"idx": 1, "status": "todo", "due": int(now + 86400)}]}
+    assert gm.next_repeat(g2, step, int(now), TZ) is None                # il passo dopo arriva prima
+    g3 = {"deadline": None, "steps": [{"idx": 0, "status": "running", "due": int(now)}]}
+    assert gm.next_repeat(g3, step, int(now), TZ) == int(now) + 3 * 86400
+    assert gm.next_repeat(g3, {"idx": 0, "repeatDays": None}, int(now), TZ) is None
+
+
+async def test_niente_di_nuovo_resta_nel_diario(store):
+    steps = Steps()
+    steps.plan[0] = {"message": "Niente di nuovo rispetto all'ultima volta."}
+    r, _ = await _runner(store, steps)
+    gid = await _repeating_goal(store, every=2)
+    await r.tick()
+    g = await store.get(UID, gid)
+    assert any("(niente di nuovo)" in x["text"] for x in g["log"])
+    assert gm.NOTHING_NEW.match("Niente di nuovo.") and not gm.NOTHING_NEW.match("Nuovo annuncio: niente di nuovo")
+
+
+async def test_ogni_giorni_dagli_strumenti(store):
+    t, tok = turn("ricontrolla gli annunci ogni 3 giorni")
+    try:
+        gid = await _repeating_goal(store, every=None)
+        out = await gm.goal_step_edit.ainvoke({"goal_id": gid, "passo": 1, "ogni_giorni": 3})
+        assert out == "Passo aggiornato."
+        assert (await store.get(UID, gid))["steps"][0]["repeatDays"] == 3
+        await gm.goal_step_edit.ainvoke({"goal_id": gid, "passo": 1, "ogni_giorni": 0})
+        assert not (await store.get(UID, gid))["steps"][0]["repeatDays"]
+    finally:
+        current_turn.reset(tok)
+
+
+async def test_vecchio_database_riceve_le_colonne_nuove():
+    db = await aiosqlite.connect(":memory:")
+    try:
+        await db.executescript(gm.SCHEMA)          # tabelle «vecchie», senza repeat_days e history
+        await db.execute("ALTER TABLE goal_steps RENAME TO old")
+        await db.execute("CREATE TABLE goal_steps (id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id INTEGER NOT NULL, "
+                         "idx INTEGER NOT NULL, title TEXT NOT NULL, expert TEXT NOT NULL, instruction TEXT NOT NULL, "
+                         "due INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'todo', wait_kind TEXT, wait_value TEXT, "
+                         "wait_until INTEGER, failures INTEGER NOT NULL DEFAULT 0, result TEXT, done INTEGER)")
+        s = gm.GoalStore(db)
+        await s.setup()
+        cur = await db.execute("PRAGMA table_info(goal_steps)")
+        assert {"repeat_days", "history"} <= {r[1] for r in await cur.fetchall()}
+    finally:
+        await db.close()
+
+
+def test_esperti_degli_obiettivi_hanno_la_ricerca_web():
+    import os
+    from pathlib import Path
+
+    from alfred_agents.skills import SkillRegistry
+    from alfred_agents.tools import build_tools
+    os.environ.setdefault("GROQ_API_KEY", "gsk_test_finta")
+    reg = SkillRegistry(Path(__file__).resolve().parents[1] / "skills")
+    tools = build_tools(reg, None)
+    for name in [x.strip() for x in gm.WEB_EXPERTS.split(",")]:
+        assert "web_search" in {t.name for t in tools[name]}, name

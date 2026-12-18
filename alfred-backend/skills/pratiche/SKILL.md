@@ -56,3 +56,5 @@ La **Biblioteca** (Alfred › Biblioteca) è per i documenti da consultare: `cer
 ## Documenti ricevuti per email
 "Spiegami la bolletta che mi è arrivata" o "cosa dice il contratto allegato?" → `search_email`, poi `read_email` per vedere gli allegati, poi `read_attachment`. Riassumi in punti: importi, scadenze, cosa fare. Per le norme citate nel documento controlla le fonti ufficiali prima di confermarle.
 
+## Regole
+- **Dati che cambiano → cercali.** Prezzi, annunci, offerte, disponibilità, orari, regole in vigore: usa `web_search` (e `site_crawl` per leggere una pagina trovata) invece di andare a memoria. Riporta prezzo e link di ogni risultato; se la ricerca non trova niente o non è disponibile, dillo. Per normative e procedure preferisci i siti ufficiali; per ricerche lunghe `deep_research`.

@@ -45,6 +45,10 @@ MAX_STEPS = 12
 MAX_FAILURES = 2
 DEFAULT_WAIT_DAYS = 7
 DAY_S = 86400
+MAX_REPEAT_DAYS = 60
+HISTORY_CHARS = 6000          # risultati delle volte precedenti di un passo che si ripete
+NOTHING_NEW = re.compile(r"^\W*niente di nuovo\b", re.I)
+WEB_EXPERTS = "viaggi, finanze, pratiche, concierge, casa, spesa, istruzione, business"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS goals (
@@ -88,12 +92,39 @@ def parse_when(when: str | None, tz: ZoneInfo, now: float) -> int:
     raise ValueError(f"data non valida: {when!r} (usa AAAA-MM-GG, +N giorni, oggi, domani)")
 
 
+def next_repeat(g: dict, step: dict, now: int, tz: ZoneInfo) -> int | None:
+    """Prossima data di un passo che si ripete, o None se deve chiudersi: dopo la scadenza dell'obiettivo, o se il
+    passo seguente del piano è già arrivato alla sua data (il piano va avanti)."""
+    days = step.get("repeatDays")
+    if not days:
+        return None
+    nxt = now + int(days) * DAY_S
+    if g.get("deadline"):
+        try:
+            end = datetime.strptime(g["deadline"], "%Y-%m-%d").replace(tzinfo=tz) + timedelta(days=1)
+        except ValueError:
+            end = None
+        if end is not None and nxt >= end.timestamp():
+            return None
+    later = [s for s in g.get("steps", []) if s["idx"] > step["idx"] and s["status"] in ("todo", "waiting")]
+    if later and later[0]["due"] <= nxt:
+        return None
+    return nxt
+
+
 class GoalStore:
     def __init__(self, db, clock: Callable[[], float] = time.time):
         self.db, self.clock = db, clock
 
     async def setup(self) -> None:
         await self.db.executescript(SCHEMA)
+        # passi che si ripetono (ricerche periodiche): colonne aggiunte dopo, per i database già esistenti
+        cur = await self.db.execute("PRAGMA table_info(goal_steps)")
+        cols = {r[1] for r in await cur.fetchall()}
+        if "repeat_days" not in cols:
+            await self.db.execute("ALTER TABLE goal_steps ADD COLUMN repeat_days INTEGER")
+        if "history" not in cols:
+            await self.db.execute("ALTER TABLE goal_steps ADD COLUMN history TEXT")
         # un passo rimasto "in corso" per un riavvio del server riparte
         await self.db.execute("UPDATE goal_steps SET status='todo' WHERE status='running'")
         await self.db.commit()
@@ -107,8 +138,9 @@ class GoalStore:
         gid = cur.lastrowid
         for i, s in enumerate(steps[:MAX_STEPS]):
             await self.db.execute(
-                "INSERT INTO goal_steps(goal_id,idx,title,expert,instruction,due) VALUES(?,?,?,?,?,?)",
-                (gid, i, s["title"][:120], s["expert"], s["instruction"][:1000], int(s["due"])))
+                "INSERT INTO goal_steps(goal_id,idx,title,expert,instruction,due,repeat_days) VALUES(?,?,?,?,?,?,?)",
+                (gid, i, s["title"][:120], s["expert"], s["instruction"][:1000], int(s["due"]),
+                 s.get("repeat_days")))
         await self._log(gid, "piano", f"Obiettivo creato con {min(len(steps), MAX_STEPS)} passi")
         await self.db.commit()
         return gid
@@ -140,7 +172,8 @@ class GoalStore:
     async def step_update(self, uid: str, gid: int, idx: int, **fields) -> bool:
         if not await self.get(uid, gid):
             return False
-        allowed = {k: v for k, v in fields.items() if k in ("title", "expert", "instruction", "due", "status")
+        allowed = {k: v for k, v in fields.items() if k in ("title", "expert", "instruction", "due", "status",
+                                                             "repeat_days")
                    and v is not None}
         if not allowed:
             return False
@@ -153,15 +186,15 @@ class GoalStore:
         return bool(cur.rowcount)
 
     async def step_add(self, uid: str, gid: int, title: str, expert: str, instruction: str, due: int,
-                       after: int | None = None) -> int | None:
+                       after: int | None = None, repeat_days: int | None = None) -> int | None:
         g = await self.get(uid, gid)
         if not g or len(g["steps"]) >= MAX_STEPS:
             return None
         idx = len(g["steps"]) if after is None else max(0, min(after + 1, len(g["steps"])))
         await self.db.execute("UPDATE goal_steps SET idx=idx+1 WHERE goal_id=? AND idx>=?", (gid, idx))
         await self.db.execute(
-            "INSERT INTO goal_steps(goal_id,idx,title,expert,instruction,due) VALUES(?,?,?,?,?,?)",
-            (gid, idx, title[:120], expert, instruction[:1000], due))
+            "INSERT INTO goal_steps(goal_id,idx,title,expert,instruction,due,repeat_days) VALUES(?,?,?,?,?,?,?)",
+            (gid, idx, title[:120], expert, instruction[:1000], due, repeat_days))
         if g["status"] == "done":
             await self.db.execute("UPDATE goals SET status='active' WHERE id=?", (gid,))
         await self._log(gid, "piano", f"Aggiunto il passo {idx + 1}: {title}")
@@ -171,6 +204,17 @@ class GoalStore:
     async def step_wait(self, step_id: int, kind: str, value: str, until: int) -> None:
         await self.db.execute("UPDATE goal_steps SET status='waiting', wait_kind=?, wait_value=?, wait_until=? "
                               "WHERE id=?", (kind, value[:200], until, step_id))
+        await self.db.commit()
+
+    async def repeat(self, step_id: int, due: int, result: str, day: str) -> None:
+        """Passo che si ripete: torna da fare alla prossima data e tiene i risultati delle volte precedenti."""
+        cur = await self.db.execute("SELECT history FROM goal_steps WHERE id=?", (step_id,))
+        row = await cur.fetchone()
+        hist = ((row[0] if row and row[0] else "") + f"\n[{day}] {result[:900]}").strip()
+        hist = hist[-HISTORY_CHARS:]
+        await self.db.execute("UPDATE goal_steps SET status='todo', due=?, result=?, history=?, done=?, "
+                              "wait_kind=NULL, failures=0 WHERE id=?",
+                              (due, result[:3000], hist, int(self.clock()), step_id))
         await self.db.commit()
 
     async def step_finish(self, step_id: int, status: str, result: str) -> None:
@@ -218,11 +262,12 @@ class GoalStore:
         g = {"id": r[0], "userId": r[1], "title": r[2], "outcome": r[3], "deadline": r[4], "status": r[5],
              "created": r[6], "updated": r[7], "result": r[8], "deadlineWarned": bool(r[9])}
         cur = await self.db.execute(
-            "SELECT id,idx,title,expert,instruction,due,status,wait_kind,wait_value,wait_until,failures,result,done "
-            "FROM goal_steps WHERE goal_id=? ORDER BY idx", (gid,))
+            "SELECT id,idx,title,expert,instruction,due,status,wait_kind,wait_value,wait_until,failures,result,done,"
+            "repeat_days,history FROM goal_steps WHERE goal_id=? ORDER BY idx", (gid,))
         g["steps"] = [{"id": s[0], "idx": s[1], "title": s[2], "expert": s[3], "instruction": s[4], "due": s[5],
                        "status": s[6], "waitKind": s[7], "waitValue": s[8], "waitUntil": s[9], "failures": s[10],
-                       "result": s[11], "done": s[12]} for s in await cur.fetchall()]
+                       "result": s[11], "done": s[12], "repeatDays": s[13], "history": s[14]}
+                      for s in await cur.fetchall()]
         cur = await self.db.execute("SELECT ts,kind,text FROM goal_log WHERE goal_id=? ORDER BY id DESC LIMIT ?",
                                     (gid, log_limit))
         g["log"] = [{"ts": x[0], "kind": x[1], "text": x[2]} for x in await cur.fetchall()]
@@ -374,6 +419,15 @@ class GoalRunner:
                                  + (f"email da/su «{w['value']}»" if w["kind"] == "email" else "fino a una data")
                                  + (f". {msg[:300]}" if msg else ""))
             return
+        nxt_due = next_repeat(g, step, now=int(self.clock()), tz=self.tz)
+        if nxt_due is not None:
+            day = datetime.fromtimestamp(int(self.clock()), self.tz).strftime("%d/%m")
+            await self.store.repeat(step["id"], nxt_due, msg, day)
+            when = datetime.fromtimestamp(nxt_due, self.tz).strftime("%d/%m")
+            quiet = bool(NOTHING_NEW.match(msg))
+            await self.store.log(gid, "passo", f"Passo {step['idx'] + 1} fatto"
+                                 + (" (niente di nuovo)" if quiet else f": {msg[:600]}") + f". Lo rifaccio il {when}")
+            return
         await self.store.step_finish(step["id"], "done", msg)
         await self.store.log(gid, "passo", f"Passo {step['idx'] + 1} fatto: {msg[:600]}")
         g = await self.store.get(uid, gid)
@@ -440,6 +494,9 @@ class StepIn(BaseModel):
     esperto: str = Field(description="Esperto che lo fa (es. viaggi, comunicazioni, pratiche, finanze, agenda)")
     istruzione: str = Field(description="Istruzione operativa completa per l'esperto, con i dettagli necessari")
     quando: str = Field(default="oggi", description="Quando farlo: AAAA-MM-GG, +N (giorni da oggi), oggi, domani")
+    ogni_giorni: int | None = Field(default=None, ge=1, le=MAX_REPEAT_DAYS,
+                                    description="Per i passi da RIFARE (es. ricontrollare annunci o prezzi): ogni "
+                                                "quanti giorni. Si ripete fino alla scadenza o fino al passo dopo")
 
 
 class GoalCreateIn(BaseModel):
@@ -454,7 +511,10 @@ async def goal_create(titolo: str, risultato: str, passi: list, scadenza: str | 
     """Propone un OBIETTIVO LUNGO che Alfred segue per giorni o settimane, un passo alla volta in background
     (es. "segui la pratica del rimborso", "organizza le vacanze di agosto", "trovami un'auto usata entro marzo").
     NON per un promemoria singolo (usa i promemoria) né per una reazione a un evento (usa le regole quando/allora).
-    L'utente conferma con una card; poi i passi partono da soli alla loro data."""
+    L'utente conferma con una card; poi i passi partono da soli alla loro data.
+    Ricerche sul web (annunci, prezzi, offerte, disponibilità, regole) solo con esperti che hanno la ricerca web:
+    viaggi, finanze, pratiche, concierge, casa, spesa, istruzione, business. Una ricerca da ripetere (es. annunci di auto fino a marzo) è UN passo con ogni_giorni,
+    seguito dal passo che decide o propone."""
     if _store is None:
         return "Gli obiettivi non sono attivi su questo server."
     t = _turn()
@@ -473,7 +533,8 @@ async def goal_create(titolo: str, risultato: str, passi: list, scadenza: str | 
         except ValueError as e:
             errors.append(f"passo {i + 1}: {e}")
             continue
-        steps.append({"title": p["titolo"], "expert": ex, "instruction": p["istruzione"], "due": due})
+        steps.append({"title": p["titolo"], "expert": ex, "instruction": p["istruzione"], "due": due,
+                      "repeat_days": p.get("ogni_giorni")})
     if errors:
         return "Piano non valido: " + "; ".join(errors) + ". Esperti: " + ", ".join(sorted(_experts))
     if not steps:
@@ -562,12 +623,16 @@ class StepEditIn(BaseModel):
     istruzione: str | None = None
     quando: str | None = Field(default=None, description="Nuova data: AAAA-MM-GG, +N, oggi, domani")
     salta: bool = Field(default=False, description="true per saltare il passo")
+    ogni_giorni: int | None = Field(default=None, ge=0, le=MAX_REPEAT_DAYS,
+                                    description="Ripeti il passo ogni N giorni (0 = smetti di ripeterlo)")
 
 
 @tool(args_schema=StepEditIn)
 async def goal_step_edit(goal_id: int, passo: int, titolo: str | None = None, esperto: str | None = None,
-                         istruzione: str | None = None, quando: str | None = None, salta: bool = False) -> str:
-    """Corregge un passo del piano di un obiettivo (data, esperto, istruzione) o lo salta."""
+                         istruzione: str | None = None, quando: str | None = None, salta: bool = False,
+                         ogni_giorni: int | None = None) -> str:
+    """Corregge un passo del piano di un obiettivo (data, esperto, istruzione, ripetizione) o lo salta. Per
+    «ricontrolla gli annunci ogni 3 giorni» usa ogni_giorni=3."""
     if _store is None:
         return "Gli obiettivi non sono attivi su questo server."
     ex = None
@@ -580,7 +645,8 @@ async def goal_step_edit(goal_id: int, passo: int, titolo: str | None = None, es
     except ValueError as e:
         return str(e)
     ok = await _store.step_update(_turn().user_id, goal_id, passo - 1, title=titolo, expert=ex,
-                                  instruction=istruzione, due=due, status="skipped" if salta else None)
+                                  instruction=istruzione, due=due, status="skipped" if salta else None,
+                                  repeat_days=None if ogni_giorni is None else (ogni_giorni or 0))
     return "Passo aggiornato." if ok else "Obiettivo o passo non trovato."
 
 
@@ -591,11 +657,12 @@ class StepAddIn(BaseModel):
     istruzione: str
     quando: str = "oggi"
     dopo_il_passo: int | None = Field(default=None, description="Inserisci dopo questo passo (da 1); vuoto = in fondo")
+    ogni_giorni: int | None = Field(default=None, ge=1, le=MAX_REPEAT_DAYS, description="Ripeti ogni N giorni")
 
 
 @tool(args_schema=StepAddIn)
 async def goal_step_add(goal_id: int, titolo: str, esperto: str, istruzione: str, quando: str = "oggi",
-                        dopo_il_passo: int | None = None) -> str:
+                        dopo_il_passo: int | None = None, ogni_giorni: int | None = None) -> str:
     """Aggiunge un passo al piano di un obiettivo."""
     if _store is None:
         return "Gli obiettivi non sono attivi su questo server."
@@ -607,7 +674,7 @@ async def goal_step_add(goal_id: int, titolo: str, esperto: str, istruzione: str
     except ValueError as e:
         return str(e)
     idx = await _store.step_add(_turn().user_id, goal_id, titolo, ex, istruzione, due,
-                                None if dopo_il_passo is None else dopo_il_passo - 1)
+                                None if dopo_il_passo is None else dopo_il_passo - 1, ogni_giorni)
     return f"Aggiunto come passo {idx + 1}." if idx is not None else f"Obiettivo non trovato o già {MAX_STEPS} passi."
 
 
@@ -672,6 +739,13 @@ def step_task(g: dict, step: dict, tz: ZoneInfo) -> str:
         lines.append("Diario recente: " + " | ".join(
             f"{datetime.fromtimestamp(x['ts'], tz):%d/%m} {x['text'][:160]}" for x in reversed(g["log"][:8])))
     lines.append(f"ORA fai il passo {step['idx'] + 1}: {step['title']}.\nIstruzione: {step['instruction']}")
+    if step.get("repeatDays"):
+        lines.append(f"Questo passo si RIPETE ogni {step['repeatDays']} giorni. Cerca informazioni AGGIORNATE (sul web "
+                     "se hai la ricerca). Segnala SOLO le novità rispetto alle volte precedenti (annunci nuovi, prezzi "
+                     "cambiati, cose sparite), ognuna con prezzo e link. Se non c'è niente di nuovo, comincia la "
+                     "risposta con «Niente di nuovo» e basta.")
+        if step.get("history"):
+            lines.append("Già trovato nelle volte precedenti (non ripeterlo):\n" + step["history"][-HISTORY_CHARS:])
     if step.get("expiredWait"):
         lines.append("L'attesa del passo è scaduta senza novità: sollecita (con una bozza o una card da confermare) "
                      "o proponi all'utente cosa fare.")

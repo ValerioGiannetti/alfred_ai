@@ -1572,6 +1572,7 @@ data class GoalStep(
     val waitValue: String? = null,
     val waitUntil: Long? = null,
     val result: String? = null,
+    val repeatDays: Int? = null,         // passo che si ripete ogni N giorni (backend goals.py)
 )
 
 @Serializable
