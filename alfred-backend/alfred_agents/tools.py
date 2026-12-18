@@ -46,6 +46,8 @@ class Turn:
     delegations: list[str] = field(default_factory=list)   # esperti ingaggiati da Alfred in background
     voice: bool = False                                   # messaggio vocale: la risposta ha anche la versione parlata
     goal: dict | None = None                              # passo di un obiettivo in corso {goal_id, step_id}
+    business_calc: dict | None = None                     # ipotesi dell'ultimo conti_startup (business_plans.py)
+    business_plan: dict | None = None                     # piano salvato in questo turno: card in chat
 
 
 current_turn: contextvars.ContextVar[Turn | None] = contextvars.ContextVar("alfred_turn", default=None)
@@ -416,6 +418,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .contacts import CONTACT_TOOLS
     from .drive_docs import ANALYZE_TOOLS, LIBRARY_TOOLS, MANAGE_TOOLS
     from .business import conti_startup
+    from .business_plans import salva_piano_business
     from .device_control import DEVICE_TOOLS
     from .places import PLACE_TOOLS
     from .week_planner import WEEK_TOOLS
@@ -478,7 +481,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         "informatica": INFO_TOOLS + [web_search, deep_research, site_crawl],
         "biochimica": BIO_TOOLS + [web_search, deep_research, site_crawl],
         # Business: idea → mercato (fonti) → conti calcolati → cosa serve in Italia (fonti ufficiali) → progetto
-        "business": [conti_startup, ex.calc, *KNOWLEDGE_TOOLS, deep_research, site_crawl, *pw.PAPERWORK_TOOLS,
+        "business": [conti_startup, salva_piano_business, ex.calc, *KNOWLEDGE_TOOLS, deep_research, site_crawl, *pw.PAPERWORK_TOOLS,
                      *[t for t in pj.PROJECT_TOOLS if t.name in BUSINESS_PROJECT_TOOLS], *GOAL_TOOLS],
     }
     for name, skill in registry.experts.items():

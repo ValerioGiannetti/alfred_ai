@@ -61,6 +61,14 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         if (enabled) repo.syncHealth(force = true) else repo.clearHealth()
     }
 
+    // piani di business (BusinessScreen)
+    val businessPlans = repo.businessPlans
+    val openBusiness = repo.openBusiness
+    fun requestBusinessPlans() = repo.requestBusinessPlans()
+    fun showBusiness(id: Long) = repo.openBusiness(id)
+    fun closeBusiness() = repo.closeBusiness()
+    fun businessOp(id: Long, op: String) = repo.businessOp(id, op)
+
     // ricerche approfondite
     val researches = repo.researches
     val openResearch = repo.openResearch

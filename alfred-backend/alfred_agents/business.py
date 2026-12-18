@@ -143,6 +143,12 @@ async def conti_startup(prezzo: float, costo_variabile: float, costi_fissi_mese:
                         abbonamento: bool = False, mesi: int = 12) -> str:
     """Calcola i conti di un'idea di business: margine, pareggio, cassa necessaria, mese di rientro, mese per mese,
     LTV/CAC per gli abbonamenti, e tre scenari peggiori. Usalo SEMPRE per i numeri: mai stimarli a mente."""
-    return report(Assumptions(prezzo, costo_variabile, costi_fissi_mese, spese_iniziali, vendite_primo_mese,
-                              crescita_mensile_pct, costo_acquisizione_cliente, abbandono_mensile_pct, abbonamento,
-                              mesi))
+    a = Assumptions(prezzo, costo_variabile, costi_fissi_mese, spese_iniziali, vendite_primo_mese,
+                    crescita_mensile_pct, costo_acquisizione_cliente, abbandono_mensile_pct, abbonamento, mesi)
+    from dataclasses import asdict
+
+    from .tools import current_turn
+    t = current_turn.get()
+    if t is not None:          # per salva_piano_business: le tabelle del piano vengono da QUESTO calcolo
+        t.business_calc = asdict(a)
+    return report(a)

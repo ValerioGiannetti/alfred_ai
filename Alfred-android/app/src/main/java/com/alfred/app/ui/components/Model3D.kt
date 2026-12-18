@@ -155,6 +155,13 @@ object ModelFiles {
         return fetch(context, s, url, "studio-${p.pathId}-${p.kind}-${System.currentTimeMillis()}.pdf")
     }
 
+    /** PDF di un piano di business: generato dal server dalle ipotesi salvate, sempre nuovo. */
+    suspend fun downloadBusinessPdf(context: Context, s: AppSettings, b: com.alfred.app.net.BusinessPlan): File? {
+        val url = base(s.serverUrl)?.let { "$it/files/business/${b.id}.pdf" } ?: return null
+        File(context.cacheDir, "modelli").listFiles { x -> x.name.startsWith("business-${b.id}-") }?.forEach { it.delete() }
+        return fetch(context, s, url, "business-${b.id}-${System.currentTimeMillis()}.pdf")
+    }
+
     /** Il progetto KiCad di un circuito stampato (zip), una volta per versione. */
     suspend fun downloadPcb(context: Context, s: AppSettings, b: com.alfred.app.net.ProjectPcb): File? {
         val url = base(s.serverUrl)?.let { "$it/files/pcb/${b.id}.zip" } ?: return null
