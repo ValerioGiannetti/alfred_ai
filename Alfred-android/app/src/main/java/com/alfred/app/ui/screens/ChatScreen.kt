@@ -295,7 +295,13 @@ private fun MessageBubble(
                                     .clip(RoundedCornerShape(10.dp)))
                         }
                     }
-                    if (msg.text.isNotBlank()) Text(msg.text, style = MaterialTheme.typography.bodyLarge)
+                    // le risposte di Alfred e degli esperti sono in markdown (tabelle, grassetto, titoli): impaginate;
+                    // i miei messaggi restano testo semplice
+                    if (msg.text.isNotBlank()) {
+                        if (msg.fromMe) Text(msg.text, style = MaterialTheme.typography.bodyLarge)
+                        else com.alfred.app.ui.components.MarkdownText(msg.text,
+                            body = MaterialTheme.typography.bodyLarge, accent = Orange)
+                    }
                 }
                 msg.link?.let { l ->
                     val ctx = androidx.compose.ui.platform.LocalContext.current
