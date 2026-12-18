@@ -59,3 +59,61 @@ sempre a costruzione finita: se l'elenco non è ancora arrivato lo richiede e ap
 ## Se l'ologramma non si vede ancora
 Con il telefono collegato al PC: `adb logcat -s AlfredHolo`. Le righe dicono se il download non riesce (e con che
 codice HTTP), se il file era incompleto o quale errore JavaScript ferma il motore 3D.
+
+## Correzione: ologramma vuoto, piramide nera e vista tecnica tagliata (dicembre 2026)
+
+### Cosa si vedeva
+
+- **Ologramma 3D:** l'HUD in HTML (titolo, masse) c'era, ma il modello e gli anelli 3D no, in tutte le modalità.
+- **Piramide:** tutta nera.
+- **Vista tecnica:** disegno tagliato in alto, senza la base e la scritta in fondo.
+
+### La causa
+
+`viewerWebView` chiamava `loadUrl` appena creata la `WebView`, dentro la `factory` di `AndroidView`, prima che
+Android le desse una misura. La pagina partiva a 0×0 o su una striscia. Su quel telefono l'evento `resize` non
+correggeva tutto:
+- la tela WebGL e l'inquadratura restavano sulla prima misura, quindi il modello finiva fuori campo o in una
+  striscia nascosta sotto il titolo;
+- `holo2d.html` centrava il disegno in pochi pixel in cima.
+
+La causa è stata riprodotta in un browser senza schermo con un modello di 38×62×9 mm: con la misura giusta fin
+dall'inizio tutto funziona; con la misura che arriva dopo l'inquadratura resta sbagliata.
+
+### La correzione
+
+**Android, `Model3D.kt`:**
+- `viewerWebView` carica la pagina solo al primo layout con una misura vera (`addOnLayoutChangeListener`);
+- a ogni cambio di misura, e a fine caricamento, `pushViewSize` passa alla pagina la misura in pixel CSS
+  (`window.__alfredSize(w, h)`);
+- `domStorageEnabled`, per la taratura della piramide.
+
+**`PyramidDialog`:**
+- schermo intero vero: `decorFitsSystemWindows = false`, barre di sistema nascoste (riappaiono con uno
+  scorrimento), anche sotto la fotocamera nel bordo (`LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`). Così il centro
+  delle quattro viste coincide con il centro fisico dello schermo;
+- luminosità al massimo finché è aperta;
+- una riga di aiuto in basso.
+
+**`holo3d.html`:**
+- `viewSize()`: la misura passata dall'app, altrimenti quella della finestra;
+- `syncSize()`, a ogni fotogramma: se la tela non ha la misura giusta la ridimensiona, aggiorna le proporzioni e
+  **reinquadra** il modello. Senza misura non disegna;
+- `frame()` non inquadra mai con proporzioni non valide;
+- al caricamento scrive nel Logcat (tag `AlfredHolo`) la misura della pagina, del modello e la posizione della
+  telecamera;
+- **unità:** millimetri o metri si decidono dalla dimensione più grande (`inMm()`), non dall'altezza. Un bracciale
+  alto 9 mm mostrava «H 900 CM», ora «H 9.0 mm»;
+- **taratura della piramide:** un dito sposta il centro, due dita ingrandiscono (da 0,5 a 1,8 volte), doppio tocco
+  azzera. Si ricorda sul telefono (`localStorage`, chiave `alfred.pyramid`), perché dipende dalla piramide e dallo
+  schermo, non dal modello. Il tocco lungo esce, come prima.
+
+**`holo2d.html`:** `window.__alfredSize` dà al corpo della pagina la misura vera. Pannello, angoli e base la
+seguono anche se l'evento `resize` non arriva.
+
+### Verifica
+
+Prove in Chrome senza schermo con un GLB di prova in millimetri: misura giusta, misura che arriva dopo, misura
+passata dall'app, piramide, taratura salvata e riletta, vista tecnica. Nel progetto Android non ci sono test
+automatici: la compilazione la verifica la CI. Se sul telefono servisse ancora, il Logcat mostra
+`[holo] caricato: pagina …` e `[holo] nuova misura …`.
