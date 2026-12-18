@@ -434,10 +434,29 @@ fun Model3DView(
  */
 @Composable
 fun PyramidDialog(glb: File, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = androidx.compose.ui.platform.LocalView.current
         androidx.compose.runtime.DisposableEffect(Unit) {
             view.keepScreenOn = true
+            // schermo intero vero: senza barre di stato e di navigazione, anche sotto la fotocamera nel bordo.
+            // Così il centro delle quattro viste è il centro fisico dello schermo, dove poggia la piramide.
+            val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            if (window != null) {
+                window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+                androidx.core.view.WindowInsetsControllerCompat(window, view).apply {
+                    hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                    systemBarsBehavior =
+                        androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+                window.attributes = window.attributes.apply {
+                    if (android.os.Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode =
+                        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    screenBrightness = 1f              // luminosità al massimo: l'immagine riflessa è debole
+                }
+            }
             onDispose { view.keepScreenOn = false }
         }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -449,9 +468,12 @@ fun PyramidDialog(glb: File, onClose: () -> Unit) {
                 },
                 onRelease = { it.destroy() },
             )
-            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
                 Icon(Icons.Outlined.Close, "Chiudi", tint = Color(0xFF333333))
             }
+            Text("Un dito sposta il centro · due dita ingrandiscono · doppio tocco azzera · tocco lungo esce",
+                color = Color(0xFF3A3A3A), style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp))
         }
     }
 }
@@ -485,6 +507,7 @@ internal fun viewerWebView(ctx: Context, dir: File, page: String, bg: Color, onL
         settings.javaScriptEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        settings.domStorageEnabled = true      // la piramide ricorda la sua taratura (localStorage)
         setBackgroundColor(android.graphics.Color.argb(255, (bg.red * 255).toInt(), (bg.green * 255).toInt(),
             (bg.blue * 255).toInt()))
         // errori JavaScript nel Logcat (tag AlfredHolo): utile per capire perché un modello non si vede
@@ -500,10 +523,30 @@ internal fun viewerWebView(ctx: Context, dir: File, page: String, bg: Color, onL
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
 
-            override fun onPageFinished(view: WebView, url: String) = onLoaded()
+            override fun onPageFinished(view: WebView, url: String) {
+                pushViewSize(view)
+                onLoaded()
+            }
         }
-        loadUrl("https://appassets.androidplatform.net/assets/model3d/$page")
+        // la pagina parte solo quando la WebView ha la sua misura vera: caricata prima (0×0) restava ferma su una
+        // striscia, e l'ologramma non si vedeva. Ogni cambio di misura (rotazione, apertura animata) va alla pagina.
+        val url = "https://appassets.androidplatform.net/assets/model3d/$page"
+        var started = false
+        addOnLayoutChangeListener { v, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l <= 1 || b - t <= 1) return@addOnLayoutChangeListener
+            if (!started) {
+                started = true
+                (v as WebView).loadUrl(url)
+            } else if (r - l != oldR - oldL || b - t != oldB - oldT) pushViewSize(v as WebView)
+        }
     }
+}
+
+/** Passa alla pagina la misura vera della WebView, in pixel CSS (window.__alfredSize in holo3d.html). */
+private fun pushViewSize(w: WebView) {
+    val d = w.resources.displayMetrics.density
+    if (w.width <= 1 || w.height <= 1) return
+    w.evaluateJavascript("window.__alfredSize && window.__alfredSize(${w.width / d}, ${w.height / d})", null)
 }
 
 private suspend fun share(context: Context, m: ProjectModel, name: String, file: File) {

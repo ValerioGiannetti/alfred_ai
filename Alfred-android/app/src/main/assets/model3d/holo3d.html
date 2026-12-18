@@ -87,17 +87,30 @@ let hud = {};
 try { hud = JSON.parse(q.get("hud") || "{}"); } catch (e) {}
 if (pyramid) document.body.classList.add("pyr");
 
+// ---------------------------------------------------------------- misura della pagina
+// La WebView di Android può far partire la pagina prima di avere la sua misura vera (0×0 o una striscia), e su
+// alcuni telefoni l'evento resize non arriva. La misura vera la passa l'app (window.__alfredSize) e comunque
+// la si ricontrolla a ogni fotogramma (syncSize): tela, proporzioni e inquadratura seguono sempre lo schermo.
+let forcedSize = null;
+window.__alfredSize = (w, h) => { if (w > 1 && h > 1) forcedSize = { w: Math.round(w), h: Math.round(h) }; };
+function viewSize() {
+  if (forcedSize) return forcedSize;
+  const d = document.documentElement;
+  return { w: innerWidth || d.clientWidth, h: innerHeight || d.clientHeight };
+}
+
 // ---------------------------------------------------------------- scena
 // three.js (r163+) richiede WebGL 2: su alcuni telefoni non c'è
 const probe = document.createElement("canvas").getContext("webgl2");
 if (!probe) { holoFail("WebGL 2 non disponibile"); throw new Error("WebGL 2 non disponibile"); }
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
+const vs0 = viewSize();
+renderer.setSize(Math.max(1, vs0.w), Math.max(1, vs0.h));
 renderer.setClearColor(pyramid ? 0x000000 : 0x02060c, pyramid ? 1 : 0);
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(35, pyramid ? 1 : innerWidth / innerHeight, 0.01, 100);
+const camera = new THREE.PerspectiveCamera(35, pyramid || vs0.h < 2 ? 1 : vs0.w / vs0.h, 0.01, 100);
 const controls = pyramid ? null : new OrbitControls(camera, renderer.domElement);
 if (controls) { controls.enableDamping = true; controls.autoRotate = true; controls.autoRotateSpeed = 1.2; }
 
@@ -244,8 +257,11 @@ function prepare(gltf, idx) {
   return { root, mats, parts, size: s, fadeTarget: idx === 0 ? 1 : 0, revealT: idx === 0 ? 0 : 1 };
 }
 
-let baseDist = 4;
+let baseDist = 4, framedAspect = 0;
 function frame(s) {
+  // mai inquadrare con proporzioni senza senso (pagina ancora senza misura): ci pensa syncSize appena arriva
+  if (!isFinite(camera.aspect) || camera.aspect <= 0) return;
+  framedAspect = camera.aspect;
   size = s.clone();
   const h = s.y, w = Math.max(s.x, s.z);
   const dist = Math.max(h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))),
@@ -265,6 +281,10 @@ Promise.all(sources.map(src => new Promise((ok, ko) => loader.load(src, ok, unde
     setStatus();
     startHud();
     window.__holoOk = true;
+    const v = viewSize();
+    console.warn("[holo] caricato: pagina " + v.w + "x" + v.h + ", modello " +
+      [size.x, size.y, size.z].map(x => x.toFixed(3)).join("x") + ", camera " +
+      camera.position.toArray().map(x => x.toFixed(2)).join(","));
   })
   .catch((e) => holoFail("modello non caricato: " + ((e && e.message) || e)));
 
@@ -279,11 +299,14 @@ window.toggleModel = () => window.showModel((current + 1) % Math.max(1, models.l
 window.resetView = () => { if (models.length) frame(models[current].size); };
 
 // ---------------------------------------------------------------- pannelli
+// unità: i modelli dell'officina sono in millimetri, il corpo in metri. Si decide dalla dimensione più grande
+// (un bracciale alto 9 mm resta in millimetri; nessun modello in metri supera i 3 m)
+function inMm() { return Math.max(size.x, size.y, size.z) > 3; }
 function setStatus() {
   if (typeof mode !== "undefined" && mode === "build") return;
   const st = document.getElementById("status");
   st.textContent = (labels[current] ? "◈ " + labels[current] + " ◈" : "") + "   " +
-    "H " + (size.y > 10 ? size.y.toFixed(0) + " mm" : (size.y * 100).toFixed(0) + " cm");
+    "H " + (inMm() ? size.y.toFixed(size.y < 10 ? 1 : 0) + " mm" : (size.y * 100).toFixed(0) + " cm");
 }
 function typeRows(el, rows) {
   el.innerHTML = "";
@@ -381,7 +404,8 @@ renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.
 renderer.domElement.addEventListener("pointerup", e => {
   if (pyramid || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
   const m = models[current]; if (!m) return;
-  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  const v = viewSize();
+  ndc.set(e.clientX / v.w * 2 - 1, -(e.clientY / v.h) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObjects(m.parts.map(p => p.mesh), false)[0];
   if (selected) selected.mat.uniforms.sel.value = 0;
@@ -389,7 +413,7 @@ renderer.domElement.addEventListener("pointerup", e => {
   if (selected) {
     selected.mat.uniforms.sel.value = 1;
     const sz = selected.wbox.getSize(new THREE.Vector3());
-    const dims = size.y > 10 ? [sz.x, sz.z, sz.y].map(v => v.toFixed(1)).join(" × ") + " mm" : "";
+    const dims = inMm() ? [sz.x, sz.z, sz.y].map(v => v.toFixed(1)).join(" × ") + " mm" : "";
     document.getElementById("status").textContent = "▣ " + (selected.name || "pezzo").toUpperCase() +
       (partInfo[selected.name] ? " · " + partInfo[selected.name] : dims ? " · " + dims : "");
     glitch();
@@ -399,10 +423,39 @@ renderer.domElement.addEventListener("pointerup", e => {
 // ---------------------------------------------------------------- animazione
 const clock = new THREE.Clock();
 const speed = parseFloat(q.get("speed") || "20") * Math.PI / 180;
+// taratura della piramide: un dito sposta il centro, due dita ingrandiscono, doppio tocco azzera.
+// Si ricorda sul telefono (localStorage), perché dipende dalla piramide e dallo schermo, non dal modello.
+const calib = { x: 0, y: 0, k: 1 };
+try { Object.assign(calib, JSON.parse(localStorage.getItem("alfred.pyramid") || "{}")); } catch (e) {}
+function saveCalib() { try { localStorage.setItem("alfred.pyramid", JSON.stringify(calib)); } catch (e) {} }
+if (pyramid) {
+  const pts = new Map(); let pinch0 = 0, k0 = 1, lastTap = 0;
+  const el = renderer.domElement;
+  el.style.touchAction = "none";
+  el.addEventListener("pointerdown", e => {
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); k0 = calib.k; }
+    const now = performance.now();
+    if (pts.size === 1 && now - lastTap < 300) { calib.x = 0; calib.y = 0; calib.k = 1; saveCalib(); }
+    lastTap = now;
+  });
+  el.addEventListener("pointermove", e => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    if (pts.size === 1) { calib.x += e.clientX - p[0]; calib.y += e.clientY - p[1]; }
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2 && pinch0 > 0) {
+      const [a, b] = [...pts.values()];
+      calib.k = Math.min(1.8, Math.max(0.5, k0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch0));
+    }
+  });
+  const up = e => { if (pts.delete(e.pointerId)) saveCalib(); if (pts.size < 2) pinch0 = 0; };
+  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+}
+
 function renderPyramid(t) {
   // quattro viste attorno al centro, ognuna con la testa verso il bordo dello schermo
-  const W = innerWidth, H = innerHeight, short = Math.min(W, H), s = short * 0.36;
-  const r = short * parseFloat(q.get("gap") || "0.12") + s / 2;
+  const vs = viewSize(), W = vs.w, H = vs.h, short = Math.min(W, H), s = short * 0.36 * calib.k;
+  const r = short * parseFloat(q.get("gap") || "0.12") * calib.k + s / 2;
   const views = [[0, r, Math.PI, 0], [-r, 0, -Math.PI / 2, Math.PI / 2], [0, -r, 0, Math.PI], [r, 0, Math.PI / 2, -Math.PI / 2]];
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, W, H);
@@ -410,7 +463,8 @@ function renderPyramid(t) {
   renderer.setScissorTest(true);
   const dist = baseDist * 0.8;
   for (const [dx, dy, roll, az] of views) {
-    const x = W / 2 + dx - s / 2, y = H / 2 - dy - s / 2;
+    // calib.y: lo schermo ha l'origine in alto, WebGL in basso
+    const x = W / 2 + calib.x + dx - s / 2, y = H / 2 - calib.y - dy - s / 2;
     renderer.setViewport(x, y, s, s); renderer.setScissor(x, y, s, s);
     const a = t * speed + az, d = dist;
     camera.position.set(Math.sin(a) * d, size.y * 0.5, Math.cos(a) * d);
@@ -423,8 +477,23 @@ function renderPyramid(t) {
   renderer.setScissorTest(false);
 }
 
+function syncSize() {
+  const v = viewSize();
+  if (v.w < 2 || v.h < 2) return false;            // ancora senza misura: non si disegna
+  const cur = renderer.getSize(new THREE.Vector2());
+  if (cur.x !== v.w || cur.y !== v.h) {
+    renderer.setSize(v.w, v.h);
+    if (!pyramid) { camera.aspect = v.w / v.h; camera.updateProjectionMatrix(); }
+    console.warn("[holo] nuova misura " + v.w + "x" + v.h);
+  }
+  // prima inquadratura valida, o proporzioni cambiate (misura arrivata tardi, rotazione): si reinquadra
+  if (models.length && !pyramid && Math.abs(camera.aspect - framedAspect) > 0.01) frame(models[current].size);
+  return true;
+}
+
 function loop() {
   requestAnimationFrame(loop);
+  if (!syncSize()) return;
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   for (const m of models) {
     m.revealT = Math.min(1, m.revealT + dt / 2.2);
@@ -455,10 +524,7 @@ function loop() {
 camera.position.set(0, 1, 4);
 loop();
 
-addEventListener("resize", () => {
-  renderer.setSize(innerWidth, innerHeight);
-  if (!pyramid) { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
-});
+addEventListener("resize", () => syncSize());
 </script>
 </body>
 </html>
