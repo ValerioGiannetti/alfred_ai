@@ -77,6 +77,7 @@ class BriefingBuilder:
             "trips": self._trips(user_id, target, tz),
             "money": self._money(user_id) if kind in ("mattino", "oggi") else self._none(),
             "goals": self._goals(user_id, tz) if kind in ("mattino", "oggi") else self._none(),
+            "threads": self._threads(user_id) if kind in ("mattino", "oggi") else self._none(),
         }
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
         for key, res in zip(tasks, results):
@@ -91,6 +92,13 @@ class BriefingBuilder:
         return None
 
     goals = None          # goals.GoalStore (impostato all'avvio): una riga per obiettivo attivo
+    threads = None        # threads.ThreadStore: discorsi lasciati a metà
+
+    async def _threads(self, user_id: str):
+        if self.threads is None:
+            return None
+        from .threads import briefing_line
+        return briefing_line(await self.threads.open(user_id, limit=3))
 
     async def _goals(self, user_id: str, tz: str):
         if self.goals is None:
@@ -332,6 +340,8 @@ def briefing_text(data: dict[str, Any]) -> str:
                          + (", workflow falliti: " + "; ".join(gh["failing"]) if gh["failing"] else ""))
     if data.get("goals"):
         lines.append("Obiettivi che sto seguendo: " + "; ".join(data["goals"]))
+    if data.get("threads"):
+        lines.append(data["threads"] + " (proponi in una frase di riprendere il più recente)")
     home = data.get("home") or {}
     for t in home.get("due") or []:
         left = t["days_left"]

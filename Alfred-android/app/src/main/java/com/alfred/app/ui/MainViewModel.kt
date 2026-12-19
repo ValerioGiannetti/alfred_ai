@@ -61,6 +61,10 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         if (enabled) repo.syncHealth(force = true) else repo.clearHealth()
     }
 
+    // fili aperti: card «Riprendi» in chat
+    val threads = repo.threads
+    fun closeThread(id: Long, op: String) = repo.closeThread(id, op)
+
     // piani di business (BusinessScreen)
     val businessPlans = repo.businessPlans
     val openBusiness = repo.openBusiness

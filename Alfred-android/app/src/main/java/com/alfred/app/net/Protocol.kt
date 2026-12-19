@@ -120,6 +120,9 @@ object MsgType {
     const val RESEARCH_LIST = "research.list"
     const val RESEARCH_ITEM = "research.item"
     const val RESEARCH_CARD = "research.card"
+    const val THREADS_REQUEST = "threads.request"
+    const val THREADS_UPDATE = "threads.update"
+    const val THREADS_LIST = "threads.list"
     const val BUSINESS_REQUEST = "business.request"
     const val BUSINESS_GET = "business.get"
     const val BUSINESS_UPDATE = "business.update"
@@ -1691,3 +1694,21 @@ data class BusinessList(val plans: List<BusinessPlan> = emptyList())
 
 @Serializable
 data class BusinessRef(val id: Long, val op: String? = null)
+
+// ---------- fili aperti, card «Riprendi» (backend threads.py) ----------
+
+@Serializable
+data class ThreadItem(
+    val id: Long,
+    val title: String,
+    val note: String = "",
+    /** studio, obiettivo, progetto, business, ricerca, casa, viaggio, altro */
+    val area: String = "altro",
+    val updated: Long = 0,
+)
+
+@Serializable
+data class ThreadList(val threads: List<ThreadItem> = emptyList())
+
+@Serializable
+data class ThreadRef(val id: Long, val op: String)

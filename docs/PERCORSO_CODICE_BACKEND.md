@@ -153,6 +153,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 46 | `svc.voice_models = VoiceModels(…)` + `_spawn(ensure())` | modelli Vosk scaricati una volta per l'app |
 | 47 | `svc.tts = GoogleTTS.from_env(…)` | voce di Alfred generata sul server |
 | 48 | `svc.goals`, `svc.goal_runner.start()` | obiettivi lunghi a passi |
+| 48b | `svc.threads = ThreadStore(store.db)`, `svc.thread_tracker = ThreadTracker(…, brain.structured(ThreadNote).ainvoke, on_change=svc.push_threads)`, `.start()` | `threads.py`: fili aperti delle conversazioni (card «Riprendi», contesto, briefing); tool `fili_aperti`, `segna_qui`, `chiudi_filo` ad Alfred ([RIPRENDI_DA_DOVE_ERI.md](RIPRENDI_DA_DOVE_ERI.md)) |
 | 49 | `svc.triggers` + `habits.on_new = _on_new_mail` | regole «quando… allora…»; una mail nuova fa partire avviso, regole e obiettivi |
 | 49b | `svc.routine = RoutineMiner(store.db, svc)` + `start()` | `routine_miner.py`: annota i comandi al telefono e i messaggi brevi che chiedi tu (con il luogo, se appena arrivato/uscito); di notte cerca le ripetizioni e propone una regola con la card ([ABITUDINI.md](ABITUDINI.md)) |
 | 50 | `svc.review` | revisione notturna degli errori (se le tracce sono attive) |
@@ -220,6 +221,7 @@ Le voci principali:
 | `shopping.*`, `pantry.*` | `on_shopping`, `on_pantry` | spesa e dispensa (poi `broadcast_family`) |
 | `study.*`, `projects.*`, `documents.*`, `trip.*` | `on_study`, `on_projects`, … | schermate dell'app |
 | `goals.*`, `autonomy.*` | `on_goals`, `on_autonomy` | obiettivi, autorizzazioni, regole |
+| `threads.*` | `on_threads` | card «Riprendi»: elenco dei fili aperti, «Fatto» / «Non mi interessa» (`push_threads` aggiorna tutti i dispositivi) |
 | `research.*`, `business.*` | `on_research`, `on_business` | ricerche approfondite; piani di business (elenco, piano completo, elimina, «Salva su Drive» con `business_to_drive`) |
 | `health.sync`, `contacts.*` | `on_health`, `on_contacts` | dati dal telefono |
 | `device.result`, `device.settings`, `place.event`, `app.notification` | `on_device` (→ `Places.event` per i luoghi, → `AppNotifications.handle` per le notifiche delle altre app) | esito di un comando al telefono (sveglia, timer, «Non disturbare»), impostazioni del telefono |
@@ -277,6 +279,9 @@ Chiamato da `handle_raw` per `chat.message`.
 10. Se qualcosa esplode, risponde «Scusami, qualcosa non ha funzionato».
 11. Sempre: `chat.typing {typing: false}`.
 12. Fuori dal lucchetto: `_spawn(self._learn(...))` impara dal turno (5.10).
+13. `thread_tracker.add(user, text, results)`: il turno entra tra quelli in sospeso. Se gli esperti sono diversi
+    dal turno prima (cambio d'argomento), i turni precedenti diventano la nota di un filo aperto, scritta dal
+    modello veloce (`threads.py`).
 
 ### 5.2 `service.py · _run_turn(conn, text, msg_id, voice)`
 
@@ -312,6 +317,8 @@ insieme alla domanda:
 - `## Programmi`: stato dei piani di nutrizione e allenamento. Il piano completo va in `domain_ctx`, cioè solo
   all'esperto di quel dominio;
 - `## Quadro della giornata`: da **`overview.py · DayOverview.get`** (agenda, meteo, dispensa, compleanni…);
+- `## Fili aperti`: i 3 discorsi lasciati a metà più recenti (`threads.context_text`), così «riprendiamo…»
+  funziona con qualsiasi esperto;
 - lo stato dell'account Google.
 
 ### 5.4 Il grafo: `graph.py · build_graph`
@@ -597,6 +604,7 @@ dentro un `asyncio.Task`.
 | Abitudini | `routine_miner.py · RoutineMiner.tick → candidates → propose` | 10 min | dalle 3:40, una volta per notte: ultime 4 settimane di `routine.seen` → schemi per ora (±30 min, almeno 3 giorni) o per luogo (entro 20 min da arrivo/uscita) → al massimo una proposta | card «Nuova regola» + push; Annulla = non la ripropone |
 | Abbonamenti | `subscriptions.py · Subscriptions.tick` | 1 h | di notte, una volta a settimana, rilegge le ricevute (se accese) e l'app di finanza; tra le 9 e le 20 avvisa dei rinnovi in arrivo | push + chat con il pulsante «Disdici» |
 | Regole | `triggers.py · Triggers.tick / emit` | 60 s + eventi | «quando… allora…»: orari, mail, dispensa, problemi del server, arrivi e uscite dai luoghi, «esci adesso», pacchi. Le regole scadute (`fino_al`) non partono; quelle «una volta sola» si chiudono al primo avviso; ogni 6 ore circa `cleanup` cancella quelle finite da 7 giorni | azione ask → `svc.run_trigger` (turno in background); azione notify → `svc.notify_rule`: push, chat con «Non serve più» e **cronologia** con «[Avviso della regola n° N]» ([REGOLE_CHE_SCADONO.md](REGOLE_CHE_SCADONO.md)) |
+| Fili aperti | `threads.py · ThreadTracker.tick` | 2 min | turni in sospeso fermi da 30 minuti → nota del filo; fili aperti non toccati da 30 giorni → scaduti | `svc.push_threads` → card «Riprendi» |
 | Obiettivi | `goals.py · GoalRunner.tick` | 5 min | passi degli obiettivi da eseguire; un passo con `repeat_days` (ricerca periodica) si riprogramma da solo (`next_repeat`) fino alla scadenza o al passo dopo, con i risultati precedenti in `history` | `svc.run_goal_step` → chat + notifica; «Niente di nuovo» di un passo ripetuto resta solo nel diario ([OBIETTIVI_E_WEB.md](OBIETTIVI_E_WEB.md)) |
 | Backup | `backup.py · Backup` | 03:30 | backup cifrato, copia su Drive, prova di ripristino la domenica | registro dell'autonomia, avvisi agli admin |
 | Pulizia | `cleanup.py · Cleanup` | periodico | doppioni, file vecchi o orfani, cestino | avvisi agli admin |
@@ -646,7 +654,8 @@ Sono in `create_app`. Tutti, tranne `/health` e `/oauth/...`, chiedono `Authoriz
 1. `lifespan` riprende dopo lo `yield` e cancella i turni in corso (`svc.tasks`).
 2. Si chiude l'`async with build_services()`: l'`AsyncExitStack` esegue **in ordine inverso** tutte le
    `push_async_callback` registrate.
-   - Ferma i cicli: proactive, briefing, mensile, regole, obiettivi, backup, pulizia, DevOps.
+   - Ferma i cicli: proactive, briefing, mensile, regole, obiettivi, fili aperti (scrive prima le note dei
+     discorsi in sospeso, massimo 20 secondi ciascuno), backup, pulizia, DevOps.
    - Chiude i client HTTP: Google, meteo, voli, TTS.
    - Per ultimo chiude il database (`store.close`).
 

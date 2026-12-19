@@ -769,6 +769,22 @@ class AlfredRepository(
         return sent
     }
 
+    // ---------- fili aperti: card «Riprendi» ----------
+
+    private val _threads = MutableStateFlow<List<com.alfred.app.net.ThreadItem>>(emptyList())
+    val threads: StateFlow<List<com.alfred.app.net.ThreadItem>> = _threads.asStateFlow()
+
+    fun requestThreads() { socket.send(Envelope(type = MsgType.THREADS_REQUEST)) }
+
+    /** op: "done" (fatto) oppure "dismiss" (non mi interessa più). Tolto subito, il server conferma con la lista. */
+    fun closeThread(id: Long, op: String) {
+        if (!socket.send(Envelope.of(MsgType.THREADS_UPDATE, com.alfred.app.net.ThreadRef(id, op)))) {
+            scope.launch { _errors.emit("Serve la connessione") }
+            return
+        }
+        _threads.update { l -> l.filterNot { it.id == id } }
+    }
+
     // ---------- piani di business ----------
 
     private val _businessPlans = MutableStateFlow<List<com.alfred.app.net.BusinessPlan>?>(null)
@@ -1146,6 +1162,7 @@ class AlfredRepository(
         requestProjects()
         requestResearches()
         requestBusinessPlans()
+        requestThreads()
         if (pendingHealthClear &&
             socket.send(Envelope.of(MsgType.HEALTH_SYNC, com.alfred.app.net.HealthSyncPayload(clear = true)))) {
             pendingHealthClear = false
@@ -1323,6 +1340,7 @@ class AlfredRepository(
                         agent = "Ricerca", research = r)
                 }
             }
+            MsgType.THREADS_LIST -> env.decodePayload<com.alfred.app.net.ThreadList>()?.let { _threads.value = it.threads }
             MsgType.BUSINESS_LIST -> env.decodePayload<com.alfred.app.net.BusinessList>()?.let { l ->
                 _businessPlans.value = l.plans
                 _openBusiness.value?.let { o -> l.plans.firstOrNull { it.id == o.id }?.let { n ->
