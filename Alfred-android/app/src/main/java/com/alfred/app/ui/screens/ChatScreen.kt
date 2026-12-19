@@ -147,6 +147,13 @@ fun ChatScreen(vm: MainViewModel, padding: PaddingValues, onPushToTalk: () -> Un
             .consumeWindowInsets(padding)
             .imePadding()
     ) {
+        val threads by vm.threads.collectAsStateWithLifecycle()
+        com.alfred.app.ui.components.ResumeCard(
+            threads,
+            onResume = { t -> vm.sendChat("Riprendiamo: ${t.title}") },
+            onClose = { t, op -> vm.closeThread(t.id, op) },
+            modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
+        )
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty() && typing == null) {
                 EmptyState(

@@ -492,6 +492,9 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     # passo in attesa o dichiarare l'obiettivo raggiunto
     from .goals import GOAL_STEP_TOOLS, GOAL_TOOLS
     tools.setdefault(registry.orchestrator_name, []).extend(GOAL_TOOLS)
+    # fili aperti (threads.py): «dove eravamo?», «segna qui», «fatto»
+    from .threads import THREAD_TOOLS
+    tools.setdefault(registry.orchestrator_name, []).extend(THREAD_TOOLS)
     for name in registry.experts:
         tools.setdefault(name, []).extend(GOAL_STEP_TOOLS)
     # Biblioteca personale su Google Drive (drive_docs.py): tutti possono cercare nei documenti dell'utente

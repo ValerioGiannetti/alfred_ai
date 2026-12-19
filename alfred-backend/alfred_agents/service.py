@@ -244,6 +244,8 @@ class AlfredService:
         self.traces = traces         # tracce e giudizi per addestrare gli esperti (traces.py)
         self.researches = None       # ricerche approfondite (research.py), collegate all'avvio
         self.business_plans = None   # piani di business salvati (business_plans.py)
+        self.threads = None          # fili aperti delle conversazioni (threads.py), card «Riprendi»
+        self.thread_tracker = None   # scrive i fili quando un argomento si chiude
         self.files_root = None       # cartella dei file sul server (PROJECTS_DIR)
         self.fcm = fcm
         self.household = household
@@ -354,6 +356,8 @@ class AlfredService:
             await self.on_feedback(conn, env)
         elif t in (P.RESEARCH_REQUEST, P.RESEARCH_GET, P.RESEARCH_UPDATE):
             await self.on_research(conn, env)
+        elif t in (P.THREADS_REQUEST, P.THREADS_UPDATE):
+            await self.on_threads(conn, env)
         elif t in (P.BUSINESS_REQUEST, P.BUSINESS_GET, P.BUSINESS_UPDATE):
             await self.on_business(conn, env)
         elif t == P.PLAN_DELETE:   # dal pulsante "Elimina programma" (l'app ha già chiesto conferma)
@@ -446,6 +450,11 @@ class AlfredService:
         if self.s.memory_learning and len(text) >= 12:
             reply = "\n".join(r["message"] for r in results if r.get("message"))
             self._spawn(self._learn(user.id, text, reply))
+        if self.thread_tracker is not None:   # fili aperti: la nota si scrive quando l'argomento cambia
+            try:
+                await self.thread_tracker.add(user.id, text, results)
+            except Exception:  # noqa: BLE001
+                log.exception("Filo della conversazione non aggiornato")
 
     async def _run_turn(self, conn: Connection, text: str, msg_id: str | None, voice: bool,
                         from_trigger: bool = False):
@@ -545,6 +554,15 @@ class AlfredService:
             if ov:
                 parts.append("## Quadro della giornata (dati veri dell'app: usalo per collegare le cose quando "
                              "cambia la risposta, non elencarlo; gli impegni sono solo quelli in agenda)\n" + ov)
+        if self.threads is not None:
+            try:
+                from .threads import context_text
+                th = context_text(await self.threads.open(user_id, limit=3))
+            except Exception:  # noqa: BLE001
+                log.exception("Fili aperti non letti")
+                th = ""
+            if th:
+                parts.append(th)
         if self.google is not None and self.google.enabled:
             st = await self.google.auth.status(user_id)
             parts.append("## Account Google\n" + (f"Collegato ({st.get('email')}): calendario e posta disponibili"
@@ -1549,6 +1567,33 @@ class AlfredService:
             await self.hub.broadcast(uid, P.envelope(P.RESEARCH_ITEM, ResearchStore.app_item(r, with_report=True)))
         else:
             await conn.send(P.error("Operazione non valida", "bad_request", "research"))
+
+    async def push_threads(self, uid: str) -> None:
+        """Card «Riprendi» aggiornata su tutti i dispositivi dell'utente."""
+        if self.threads is None:
+            return
+        from .threads import app_item
+        items = [app_item(t) for t in await self.threads.open(uid, limit=10)]
+        await self.hub.broadcast(uid, P.envelope(P.THREADS_LIST, {"threads": items}))
+
+    async def on_threads(self, conn: Connection, env: dict) -> None:
+        """Card «Riprendi»: elenco dei fili aperti; «Fatto» o «Non mi interessa» li chiudono."""
+        if self.threads is None:
+            await conn.send(P.envelope(P.THREADS_LIST, {"threads": []}))
+            return
+        from .threads import app_item
+        uid, p = conn.user.id, env.get("payload") or {}
+        if env["type"] == P.THREADS_UPDATE:
+            try:
+                tid = int(p["id"])
+            except (KeyError, TypeError, ValueError):
+                await conn.send(P.error("Dati non validi", "bad_request", "threads"))
+                return
+            await self.threads.close(uid, tid, "dismissed" if p.get("op") == "dismiss" else "done")
+            await self.push_threads(uid)
+            return
+        items = [app_item(t) for t in await self.threads.open(uid, limit=10)]
+        await conn.send(P.envelope(P.THREADS_LIST, {"threads": items}))
 
     async def on_business(self, conn: Connection, env: dict) -> None:
         """Sezione Business dell'app: elenco, piano completo, elimina, salva su Drive (business_plans.py)."""

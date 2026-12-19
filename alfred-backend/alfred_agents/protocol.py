@@ -67,6 +67,8 @@ STUDY_UPDATE = "study.update"
 PROJECTS_REQUEST = "projects.request"
 PROJECTS_UPDATE = "projects.update"
 RESEARCH_REQUEST = "research.request"      # app → server: elenco delle ricerche
+THREADS_REQUEST = "threads.request"        # app → server: fili aperti («Riprendi», threads.py)
+THREADS_UPDATE = "threads.update"          # app → server: {id, op: done|dismiss}
 BUSINESS_REQUEST = "business.request"      # app → server: elenco dei piani di business (business_plans.py)
 BUSINESS_GET = "business.get"              # app → server: {id} → business.item con il report in markdown
 BUSINESS_UPDATE = "business.update"        # app → server: {op: delete|drive, id}
@@ -121,6 +123,7 @@ AUTONOMY_RESULT = "autonomy.result"     # server → client: {ok, message}
 USAGE_DATA = "usage.data"         # server → client: report (totali, per agente, per modello, per giorno)  # server → client: {stage: building|done|failed, projectId, projectTitle, name, title,
                                #   cadId?, version?, parts?, error?}
 RESEARCH_LIST = "research.list"            # server → app: {researches: [...]}
+THREADS_LIST = "threads.list"              # server → app: {threads: [{id, title, note, area, updated}]}
 BUSINESS_LIST = "business.list"            # server → app: {plans: [...]}
 BUSINESS_ITEM = "business.item"            # server → app: un piano, con il markdown completo
 BUSINESS_CARD = "business.card"            # server → app: piano appena salvato, card in chat

@@ -432,6 +432,16 @@ async def build_services():
                                                tz=settings.timezone)
         svc.goal_runner.start()
         stack.push_async_callback(svc.goal_runner.stop)
+        # fili aperti delle conversazioni (threads.py): card «Riprendi», contesto, briefing
+        from alfred_agents import threads as threads_mod
+        svc.threads = threads_mod.ThreadStore(store.db)
+        await svc.threads.setup()
+        threads_mod.configure(svc.threads, svc.push_threads)
+        briefing.threads = svc.threads
+        svc.thread_tracker = threads_mod.ThreadTracker(svc.threads, brain.structured(threads_mod.ThreadNote).ainvoke,
+                                                       on_change=svc.push_threads)
+        svc.thread_tracker.start()
+        stack.push_async_callback(svc.thread_tracker.stop)
         # regole «quando… allora…» (triggers.py): email nuove, orari, dispensa, problemi del server
         from alfred_agents import triggers as triggers_mod
         svc.triggers = triggers_mod.Triggers(store.db, household, lambda uid: store.timezone(uid, settings.timezone))
