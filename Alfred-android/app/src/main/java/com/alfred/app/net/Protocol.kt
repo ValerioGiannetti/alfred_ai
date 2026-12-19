@@ -233,6 +233,9 @@ data class Suggestion(
     val rule: String = "",
     val accept: String,
     val acceptLabel: String = "Sì, fallo",
+    /** se c'è, il secondo pulsante invia questo testo invece di limitarsi a scartare (es. «Non sono io») */
+    val decline: String? = null,
+    val declineLabel: String = "No grazie",
 )
 
 /** Client → server: risposta alla proposta (i "no" ripetuti mettono in pausa quel tipo di proposta). */

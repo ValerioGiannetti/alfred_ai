@@ -348,7 +348,10 @@ private fun MessageBubble(
                         androidx.compose.material3.TextButton(
                             onClick = { onAnswer(false) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        ) { Text("No grazie", color = TextSecondary, style = MaterialTheme.typography.labelLarge) }
+                        ) {
+                            Text(s.declineLabel, color = if (s.decline != null) Orange else TextSecondary,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
                 Row(

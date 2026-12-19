@@ -248,6 +248,7 @@ class AlfredRepository(
         _messages.update { list -> list.map { if (it.id == messageId) it.copy(suggestion = null) else it } }
         socket.send(Envelope.of(MsgType.PROACTIVE_FEEDBACK, com.alfred.app.net.ProactiveFeedback(s.id, accepted)))
         if (accepted) sendChat(s.accept)
+        else s.decline?.let { sendChat(it) }
     }
 
     /** 👍/👎 su una risposta (di nuovo lo stesso = tolto). Il commento spiega cosa non andava. */

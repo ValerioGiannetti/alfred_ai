@@ -252,7 +252,11 @@ class AlfredState extends ChangeNotifier {
     m.suggestion = null;
     _send(Msg.proactiveFeedback, {'id': s.s('id'), 'accepted': accepted});
     notifyListeners();
-    if (accepted) sendChat(s.s('accept'));
+    if (accepted) {
+      sendChat(s.s('accept'));
+    } else if (s.s('decline').isNotEmpty) {
+      sendChat(s.s('decline')); // es. «Non sono io» sugli allarmi di sicurezza
+    }
   }
 
   /// 👍/👎 (di nuovo lo stesso = tolto). Il voto resta in coda se si sta riconnettendo.
