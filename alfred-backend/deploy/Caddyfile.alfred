@@ -2,7 +2,8 @@
 alfred-ai-be.duckdns.org {
 	# Solo i due indirizzi che servono all'app; tutto il resto (bot che cercano .env, .git, wp-admin…)
 	# viene chiuso da Caddy senza arrivare ad Alfred. /health resta interno (healthcheck di Docker).
-	@alfred path /ws/agent /oauth/google/callback
+	# /security/events: eventi della Sentinella dall'host (protetti da SENTINEL_TOKEN, vedi docs/SENTINELLA.md)
+	@alfred path /ws/agent /oauth/google/callback /security/events
 	handle @alfred {
 		reverse_proxy alfred_backend:8000
 	}

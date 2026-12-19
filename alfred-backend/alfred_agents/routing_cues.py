@@ -105,7 +105,9 @@ CUES: dict[str, re.Pattern] = {
                   r"(?:il|del|sul|al) server", r"(?:server|backend|frontend|sito) (?:è |e' )?(?:giù|down|fermo|"
                   r"bloccato)", r"spazio (?:su|sul|libero sul|del) disco", r"memoria del server", r"ram del server",
                   r"carico (?:della )?cpu", r"pull request", r"pr", r"build fallit\w*", r"workflow fallit\w*",
-                  r"issue su github"),
+                  r"issue su github", r"eventi? di sicurezza", r"sentinella", r"intrusion\w*",
+                  r"(?:entrato|entrati|accesso|accessi) (?:nel|al|sul) server", r"accessi ssh", r"\bssh\b",
+                  r"sicurezza del server", r"violat\w* (?:il|del) (?:server|sistema)"),
 }
 
 # casi in cui le parole ingannano: la frase NON va a quell'esperto

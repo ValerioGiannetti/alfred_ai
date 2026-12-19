@@ -401,6 +401,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     tt.configure(trips=trips, weather=weather)
     tt.configure_transport(flights=flights, trains=trains)
     from . import devops as dv
+    from . import security as sec
     from . import paperwork as pw
     from . import study as st
     st.configure(study)
@@ -468,7 +469,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
                     + ANALYZE_TOOLS + MANAGE_TOOLS + [t for t in SUBS_TOOLS if t.name in ("abbonamenti",
                                                                                          "segna_abbonamento")]
                     + [web_search, deep_research, site_crawl],
-        "devops": dv.DEVOPS_TOOLS + auto_tools + REVIEW_TOOLS + CLEANUP_TOOLS + BACKUP_TOOLS,
+        "devops": dv.DEVOPS_TOOLS + sec.SECURITY_TOOLS + auto_tools + REVIEW_TOOLS + CLEANUP_TOOLS + BACKUP_TOOLS,
         # Officina: progetti da costruire, con datasheet e documentazione come fonti
         # + laboratorio 3D (CAD build123d), missioni di scoperta e il calcolatore; le verifiche di resistenza vere
         # le fa l'ingegnere meccanico (il router li chiama insieme)
