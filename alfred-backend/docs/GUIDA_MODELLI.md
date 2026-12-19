@@ -608,11 +608,11 @@ trainer.
 | Dato | Nelle tracce | Nei dataset esportati |
 |---|---|---|
 | Documenti personali (patente, passaporto…) | **mai**: non arrivano neppure ai modelli | mai |
-| Esperto "pratiche" | sì | **escluso** per default (`--exclude`) |
+| Esperto "pratiche" | sì | **escluso sempre** |
 | Nomi dei profili e quelli passati con `--names` | sì | sostituiti con nomi finti stabili |
 | Email, telefoni, IBAN, codici fiscali, indirizzi | sì | sostituiti |
-| Riepiloghi di Health Connect (nel quadro della giornata) | sì | sì: valuta se escluderli (vedi sotto) |
-| Contenuto delle email lette dagli esperti | sì | sì, anonimizzato: valuta `--exclude comunicazioni` |
+| Riepiloghi di Health Connect (nel quadro della giornata) | sì | esperti `nutritionist` e `personal_trainer` **esclusi per default**: entrano solo chiesti per nome (`--experts nutritionist`), con un avviso |
+| Contenuto delle email lette dagli esperti | sì | `comunicazioni` e `briefing` **esclusi per default**: entrano solo chiesti per nome, con un avviso |
 
 Per spegnere del tutto la raccolta: `TRACES=off`. Le tracce si cancellano da sole dopo 365 giorni.
 

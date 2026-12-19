@@ -101,7 +101,7 @@ ritroverai l'oggetto più avanti.
 | 16 | `products` | `products.py · Products` | codici a barre |
 | 17 | `study` | `study.py · Study` | percorsi di studio e schede di ripasso |
 | 18 | `projects` | `projects.py · Projects` (+ `ProjectFiles`) | progetti dell'Officina e relativi file |
-| 19 | `traces` | `traces.py · TraceStore` | tracce delle risposte (👍/👎, revisione notturna) |
+| 19 | `traces` | `traces.py · TraceStore` | tracce delle risposte (👍/👎, revisione notturna); si esportano per l'addestramento con `scripts/export_sft.py`, che lascia fuori per default pratiche, email e salute ([ADDESTRAMENTO_RUNPOD.md](../alfred-backend/docs/ADDESTRAMENTO_RUNPOD.md)) |
 | 20 | `health` | `health.py · HealthData` | riepiloghi di Health Connect (solo con l'interruttore acceso) |
 | 21 | `contacts` | `contacts.py · Contacts` | rubrica: un contatto per volta, compleanni |
 | 22 | `cookbook` | `cookbook.py · Cookbook` | ricettario di famiglia |

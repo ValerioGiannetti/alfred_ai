@@ -97,3 +97,29 @@ async def test_script_esportazione(tmp_path):
     assert len(train.splitlines()) + len(test.splitlines()) == 30
     assert "Valerio" not in train + test and "Marco" in train
     assert json.loads((tmp_path / "sft" / "stats.json").read_text())["experts"]["cuoco"]["train"] > 0
+
+
+def _export_module():
+    import importlib.util
+    path = Path(__file__).resolve().parents[1] / "scripts" / "export_sft.py"
+    spec = importlib.util.spec_from_file_location("export_sft", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_export_esclude_email_e_salute_per_default():
+    m = _export_module()
+    ex, warn = m.resolve_exclude(None, None)
+    assert ex == {"pratiche", "comunicazioni", "briefing", "nutritionist", "personal_trainer"} and warn == []
+    ex, warn = m.resolve_exclude(None, {"cuoco"})
+    assert "nutritionist" in ex and warn == []
+    # chiesto per nome: entra, con l'avviso; pratiche mai
+    ex, warn = m.resolve_exclude(None, {"nutritionist", "pratiche"})
+    assert "nutritionist" not in ex and "pratiche" in ex
+    assert len(warn) == 1 and "salute" in warn[0] and "Secure Cloud" in warn[0]
+    # --exclude esplicito sostituisce i predefiniti, ma pratiche resta fuori
+    ex, warn = m.resolve_exclude("cuoco", None)
+    assert ex == {"cuoco", "pratiche"} and len(warn) == 4
+    ex, _ = m.resolve_exclude("", None)
+    assert ex == {"pratiche"}
