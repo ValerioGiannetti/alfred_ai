@@ -7,7 +7,10 @@
 
 Scrive data/sft/<esperto>/train.jsonl e test.jsonl (+ data/sft/stats.json), accanto al database.
 - anonimizza: nomi dei profili → nomi finti, email, telefoni, IBAN, codici fiscali, indirizzi;
-- esclude per default "pratiche" (documenti e burocrazia personale): cambialo con --exclude;
+- "pratiche" (documenti e burocrazia personale) non si esporta mai;
+- per default esclude anche i dati più delicati: email (comunicazioni, briefing) e salute (nutritionist,
+  personal_trainer). Si includono solo chiedendoli per nome (--experts nutritionist): in quel caso addestra in
+  casa o su RunPod Secure Cloud, non su Community Cloud;
 - il test è stabile (per hash dell'id): non finisce mai nel train di un'esportazione successiva.
 Copia la cartella sulla macchina di addestramento: `docker cp alfred_backend:/data/sft ./sft`.
 """
@@ -25,6 +28,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from alfred_agents.config import Settings  # noqa: E402
 from alfred_agents.sft import Anonymizer, build  # noqa: E402
 from alfred_agents.traces import TraceStore  # noqa: E402
+
+
+ALWAYS_EXCLUDED = {"pratiche"}
+# esperti con contenuto di email o dati di salute: fuori, a meno di chiederli per nome
+SENSITIVE = {"comunicazioni": "email", "briefing": "email", "nutritionist": "salute", "personal_trainer": "salute"}
+
+
+def resolve_exclude(exclude_arg: str | None, experts: set[str] | None) -> tuple[set[str], list[str]]:
+    """Esperti da escludere e avvisi. --exclude esplicito sostituisce i delicati predefiniti; "pratiche" resta sempre
+    fuori. Senza --exclude, un esperto delicato entra solo se chiesto per nome con --experts."""
+    if exclude_arg is not None:
+        exclude = {e.strip() for e in exclude_arg.split(",") if e.strip()}
+    else:
+        exclude = set(SENSITIVE) - (experts or set())
+    exclude |= ALWAYS_EXCLUDED
+    included = sorted((experts or set(SENSITIVE)) & (set(SENSITIVE) - exclude))
+    warnings = [f"attenzione: {e} contiene dati di {SENSITIVE[e]}: addestra in casa o su RunPod Secure Cloud"
+                for e in included]
+    return exclude, warnings
 
 
 async def real_names(db, user_ids: set[str]) -> list[str]:
@@ -62,7 +84,9 @@ async def main() -> None:
     ap.add_argument("--min", choices=["good", "ok"], default="ok", help="good = solo 👍; ok = senza segnali negativi")
     ap.add_argument("--days", type=int, default=0, help="solo gli ultimi N giorni (0 = tutto)")
     ap.add_argument("--experts", default="", help="elenco separato da virgole (vuoto = tutti)")
-    ap.add_argument("--exclude", default="pratiche", help="esperti da non esportare mai")
+    ap.add_argument("--exclude", default=None,
+                    help="esperti da non esportare (predefinito: comunicazioni, briefing, nutritionist, "
+                         "personal_trainer, tranne quelli chiesti con --experts); pratiche è sempre escluso")
     ap.add_argument("--test-pct", type=int, default=10)
     ap.add_argument("--mix-general", type=float, default=0.2)
     ap.add_argument("--out", default="")
@@ -87,7 +111,9 @@ async def main() -> None:
         extra = [n.strip() for n in args.names.split(",") if n.strip()]
         anon = Anonymizer(await real_names(db, {r["user_id"] for r in rows}) + extra)
 
-    exclude = {e.strip() for e in args.exclude.split(",") if e.strip()}
+    exclude, warnings = resolve_exclude(args.exclude, experts)
+    for w in warnings:
+        print(w)
     ex = build(rows, anon, args.min, args.test_pct, exclude, args.mix_general)
     stats = {}
     for name in sorted(set(ex.train) | set(ex.test)):

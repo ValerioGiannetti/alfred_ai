@@ -115,6 +115,8 @@ Si parte con **il cuoco**: ha molte conversazioni brevi, regole chiare e pochi r
 
 ## Fase 2 · Prova a noleggio, prima di comprare
 
+> Prima di questa fase, se vuoi fare pratica con dati senza niente di personale: [quattro esercizi su RunPod](ADDESTRAMENTO_RUNPOD.md).
+
 **Durata:** un fine settimana. **Costo:** 5–15 $ su RunPod. **Perché:** prima di spendere ~1.400 € verifichi che
 la catena completa funzioni con i tuoi dati e che il cuoco addestrato sia davvero all'altezza.
 
