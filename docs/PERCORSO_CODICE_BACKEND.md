@@ -147,6 +147,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 40 | `svc.bodyscans`, `body_tools.configure(…)` | scansione del corpo |
 | 41 | `disc_runner.configure(DiscoveryRunner(…))` | missioni di scoperta dell'Officina |
 | 42 | `devops.notify = _alarm` + `devops.start()` | allarmi del server agli admin (push + chat) |
+| 42b | `security = Security(store.db)`, `admins`/`docker` presi da DevOps, `notify = _security_alarm`, `security.start()` | `security.py`: eventi della Sentinella sull'host, allarmi con «Sono io / Non sono io», battito, container nuovi; riga nel briefing; tool `sicurezza_*` a DevOps ([SENTINELLA.md](SENTINELLA.md)) |
 | 43 | `svc.autonomy = Autonomy(store.db)` | autorizzazioni permanenti, registro, annulla |
 | 44 | `Cleanup(…)` + `cleaner.start()` | pulizia dei file del server |
 | 45 | `svc.backup = Backup(…)` + `start()` | backup notturno cifrato, copia su Drive |
@@ -595,6 +596,7 @@ dentro un `asyncio.Task`.
 |---|---|---|---|---|
 | Briefing | `briefing.py · BriefingScheduler.tick` | 30 s | è l'ora del briefing del mattino o della sera? Allora chiama `svc.deliver_briefing`: `BriefingBuilder.build` raccoglie i dati, `brain.compose("briefing", …)` scrive il testo | `svc.push` + `hub.broadcast(chat.reply)` + cronologia |
 | Suggerimenti | `proactive.py · ProactiveEngine.tick` | 5 min | regole senza modello (allenamento saltato, cibi in scadenza, valigia…), il **Consigliere** (`advisor.py`) sui segnali del quadro (senza «Ora di prepararsi» se «esci adesso» è acceso), mail senza risposta; se non scatta niente, la riflessione (`reflection.py`). Al massimo 2 al giorno, mai di notte | `deliver`: push + chat con il pulsante «sì» |
+| Sicurezza | `security.py · Security._loop → tick` | 1 min | battito della Sentinella fermo da 10 minuti → allarme «la sentinella tace»; container con immagine mai vista, privilegiati o con il socket di Docker | `notify` = `_security_alarm` (push + chat con «Sono io / Non sono io») |
 | Server | `devops.py · DevOps._loop → check` | 5 min | `self_heal` riavvia i container caduti e libera il disco; `problems()` cerca i problemi nuovi o risolti | `notify` = `_alarm` (push + chat agli admin) |
 | Posta | `mail_habits.py · MailHabits` | 15 min | novità di Gmail; per ogni mail nuova chiama `on_new` = `_on_new_mail` | `svc.mail_alert` (avviso se importante), `triggers.emit("email.received")`, `goal_runner.on_email` |
 | Biblioteca su Drive | `drive_docs.py · DriveDocs.tick → sync_user` | 3 h (`DRIVE_DOCS_INTERVAL_H`) | per chi ha dato la lettura di Drive: legge i file nuovi o cambiati in Alfred/Biblioteca, li indicizza (Qdrant `user_library`) e toglie quelli spariti | niente messaggi: poi gli esperti li trovano con `cerca_nei_miei_documenti` |
@@ -642,6 +644,7 @@ Sono in `create_app`. Tutti, tranne `/health` e `/oauth/...`, chiedono `Authoriz
 | `GET /files/cad/…`, `/files/pcb/…`, `/files/study/…`, `/files/body/…` | file generati: modelli 3D, schede PCB, PDF di studio, scansioni |
 | `GET /files/business/<id>.pdf` | PDF di un piano di business, generato al volo da `business_pdf.py` (solo del proprietario) |
 | `GET /usage` | consumi AI |
+| `POST /security/events` | la **Sentinella** sull'host (`sentinel/sentinella.py`) manda eventi e battito con il token `SENTINEL_TOKEN` (a parte da quello degli utenti) → `security.handle_events` → `Security.ingest`. Senza token configurato risponde 404 |
 | `POST /device/event` | il telefono con l'app chiusa manda l'esito di un comando, le impostazioni un arrivo/uscita da un luogo (`place.event`) o una notifica di un'altra app già riconosciuta (`app.notification`) → `svc.on_device` |
 | `WS /ws/agent` | la chat e tutto il resto (sezione 3) |
 

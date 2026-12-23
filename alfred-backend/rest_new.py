@@ -356,6 +356,24 @@ async def build_services():
         devops.notify = _alarm
         devops.start()
         stack.push_async_callback(devops.stop)
+        # sicurezza del server: eventi della Sentinella sull'host (sentinel/sentinella.py → POST /security/events)
+        from alfred_agents import security as security_mod
+        security = security_mod.Security(store.db)
+        await security.setup()
+        security.admins, security.docker = devops.admins, devops.docker
+
+        async def _security_alarm(uid, title, text, suggestion=None):
+            pushed = await svc.push(uid, title, text.split("\n", 1)[0][:180], tag="security")
+            payload = {"text": f"**{title}**\n{text}", "agent": "Sicurezza", "pushed": pushed, "notify": True}
+            if suggestion:
+                payload["suggestion"] = suggestion
+            await svc.hub.broadcast(uid, P.envelope(P.CHAT_REPLY, payload))
+        security.notify = _security_alarm
+        security_mod.configure(security)
+        briefing.security = security
+        app.state.security = security
+        security.start()
+        stack.push_async_callback(security.stop)
         # autonomia: autorizzazioni permanenti + registro con annulla (autonomy.py)
         from alfred_agents import autonomy as autonomy_mod
         svc.autonomy = autonomy_mod.Autonomy(store.db)
@@ -629,6 +647,16 @@ def create_app(services=build_services) -> FastAPI:
             log.warning("Voce del server non riuscita: %s", e)
             raise HTTPException(status_code=502, detail="voce non disponibile") from None
         return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.post("/security/events")
+    async def security_events(request: Request, authorization: str | None = Header(default=None)):
+        """Eventi della Sentinella dall'host (sentinel/sentinella.py), con il token SENTINEL_TOKEN."""
+        from alfred_agents.security import handle_events
+        status, body = await handle_events(getattr(app.state, "security", None), os.getenv("SENTINEL_TOKEN", ""),
+                                           authorization, await request.body())
+        if status != 200:
+            raise HTTPException(status_code=status)
+        return body
 
     @app.post("/device/event")
     async def device_event(request: Request, authorization: str | None = Header(default=None)):

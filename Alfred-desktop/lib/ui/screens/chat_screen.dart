@@ -298,7 +298,9 @@ class _Bubble extends StatelessWidget {
                       ),
                       TextButton(
                         onPressed: () => st.answerSuggestion(m, false),
-                        child: const Text('No, grazie'),
+                        child: Text(
+                          m.suggestion!.s('declineLabel', 'No, grazie'),
+                        ),
                       ),
                     ],
                   ),
