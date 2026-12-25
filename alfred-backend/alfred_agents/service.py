@@ -246,6 +246,7 @@ class AlfredService:
         self.business_plans = None   # piani di business salvati (business_plans.py)
         self.threads = None          # fili aperti delle conversazioni (threads.py), card «Riprendi»
         self.leads = None            # clienti potenziali (leads.py), sezione Clienti
+        self.income = None           # seconda entrata (side_income.py)
         self.thread_tracker = None   # scrive i fili quando un argomento si chiude
         self.files_root = None       # cartella dei file sul server (PROJECTS_DIR)
         self.fcm = fcm
@@ -357,6 +358,9 @@ class AlfredService:
             await self.on_feedback(conn, env)
         elif t in (P.RESEARCH_REQUEST, P.RESEARCH_GET, P.RESEARCH_UPDATE):
             await self.on_research(conn, env)
+        elif t == P.INCOME_REQUEST:
+            await conn.send(P.envelope(P.INCOME_DATA, await self.income.app_data(conn.user.id) if self.income
+                                       else {"profile": None, "ideas": [], "months": [], "verdict": ""}))
         elif t in (P.LEADS_REQUEST, P.LEADS_UPDATE):
             await self.on_leads(conn, env)
         elif t in (P.THREADS_REQUEST, P.THREADS_UPDATE):
@@ -1570,6 +1574,11 @@ class AlfredService:
             await self.hub.broadcast(uid, P.envelope(P.RESEARCH_ITEM, ResearchStore.app_item(r, with_report=True)))
         else:
             await conn.send(P.error("Operazione non valida", "bad_request", "research"))
+
+    async def push_income(self, uid: str) -> None:
+        """Seconda entrata aggiornata nell'app (sezione Business)."""
+        if self.income is not None:
+            await self.hub.broadcast(uid, P.envelope(P.INCOME_DATA, await self.income.app_data(uid)))
 
     async def push_leads(self, uid: str) -> None:
         """Sezione Clienti aggiornata su tutti i dispositivi dell'utente."""

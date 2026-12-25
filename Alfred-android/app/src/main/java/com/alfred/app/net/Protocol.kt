@@ -120,6 +120,8 @@ object MsgType {
     const val RESEARCH_LIST = "research.list"
     const val RESEARCH_ITEM = "research.item"
     const val RESEARCH_CARD = "research.card"
+    const val INCOME_REQUEST = "income.request"
+    const val INCOME_DATA = "income.data"
     const val LEADS_REQUEST = "leads.request"
     const val LEADS_UPDATE = "leads.update"
     const val LEADS_LIST = "leads.list"
@@ -1750,3 +1752,39 @@ data class LeadList(val leads: List<LeadItem> = emptyList())
 
 @Serializable
 data class LeadOp(val id: Long, val op: String, val status: String? = null)
+
+// ---------- seconda entrata (backend side_income.py) ----------
+
+@Serializable
+data class IncomeProfile(
+    val hoursWeek: Double = 0.0,
+    val budget: Double = 0.0,
+    val risk: String = "",
+    val goalMonth: Double = 1.0,
+    val skills: List<String> = emptyList(),
+)
+
+@Serializable
+data class IncomeIdea(
+    val id: Long,
+    val title: String,
+    val kind: String = "",
+    val monthly: Double = 0.0,
+    val eurHour: Double = 0.0,
+    val score: Int = 0,
+    val why: List<String> = emptyList(),
+    /** proposta, scelta */
+    val status: String = "proposta",
+    val weeksToFirst: Double? = null,
+)
+
+@Serializable
+data class IncomeMonth(val month: String, val amount: Double = 0.0, val hours: Double = 0.0, val entries: Int = 0)
+
+@Serializable
+data class IncomeData(
+    val profile: IncomeProfile? = null,
+    val ideas: List<IncomeIdea> = emptyList(),
+    val months: List<IncomeMonth> = emptyList(),
+    val verdict: String = "",
+)

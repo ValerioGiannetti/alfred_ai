@@ -86,28 +86,31 @@ fun BusinessScreen(vm: MainViewModel, padding: PaddingValues, onAskAlfred: (Stri
     val pdf = rememberBusinessPdfAction(settings)
     var confirmDelete by remember { mutableStateOf<BusinessPlan?>(null) }
 
-    LaunchedEffect(Unit) { vm.requestBusinessPlans() }
+    val income by vm.income.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.requestBusinessPlans(); vm.requestIncome() }
 
     Box(Modifier.fillMaxSize().padding(padding)) {
         val l = list
         when {
             l == null -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Orange)
-            l.isEmpty() -> Column(
-                Modifier.fillMaxSize().padding(32.dp),
-                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(Icons.Outlined.BusinessCenter, null, tint = Orange, modifier = Modifier.size(56.dp))
-                Spacer(Modifier.size(12.dp))
-                Text("Nessun piano salvato", style = MaterialTheme.typography.titleMedium)
-                Text("Racconta un'idea ad Alfred: fa i conti, cerca i concorrenti e salva qui il piano, con il PDF.",
-                    color = TextSecondary, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 6.dp))
-            }
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item(key = "income") { IncomeCard(income, onAskAlfred) }
+                if (l.isEmpty()) item(key = "empty") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(Icons.Outlined.BusinessCenter, null, tint = Orange, modifier = Modifier.size(48.dp))
+                        Spacer(Modifier.size(10.dp))
+                        Text("Nessun piano salvato", style = MaterialTheme.typography.titleMedium)
+                        Text("Racconta un'idea ad Alfred: fa i conti, cerca i concorrenti e salva qui il piano, " +
+                            "con il PDF.", color = TextSecondary, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
                 items(l, key = { it.id }) { b ->
                     BusinessRow(b, onOpen = { vm.showBusiness(b.id) }, onPdf = { pdf(b, false) },
                         onDelete = { confirmDelete = b })
@@ -236,6 +239,62 @@ fun rememberBusinessPdfAction(settings: AppSettings?): (BusinessPlan, Boolean) -
             if (f == null) android.widget.Toast.makeText(context, "PDF non disponibile", android.widget.Toast.LENGTH_SHORT).show()
             else if (share) shareFile(context, f, "piano-${b.project}-v${b.version}.pdf", "application/pdf", b.title)
             else openFile(context, f, "application/pdf")
+        }
+    }
+}
+
+/** Seconda entrata (backend side_income.py): idea scelta, incassi del mese rispetto all'obiettivo, classifica. */
+@Composable
+private fun IncomeCard(data: com.alfred.app.net.IncomeData?, onAskAlfred: (String) -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF6EE)),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Seconda entrata", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                color = OrangeDark)
+            val p = data?.profile
+            if (p == null) {
+                Text("Alfred ti propone idee adatte alle tue competenze e al tuo tempo, con i conti fatti, e ti " +
+                    "segue mese per mese.", style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 4.dp))
+                TextButton(onClick = { onAskAlfred("Aiutami a trovare una seconda entrata") }) {
+                    Text("Inizia", color = OrangeDark)
+                }
+                return@Column
+            }
+            val chosen = data.ideas.firstOrNull { it.status == "scelta" }
+            val month = data.months.lastOrNull()
+            if (chosen != null) {
+                Text(chosen.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
+            val amount = month?.amount ?: 0.0
+            Text("Ultimo mese registrato: ${EUR.format(amount)} su ${EUR.format(p.goalMonth)}" +
+                (month?.takeIf { it.hours > 0 }?.let { " · ${EUR.format(it.amount / it.hours)}/ora" } ?: ""),
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { (amount / p.goalMonth).toFloat().coerceIn(0f, 1f) },
+                color = Orange, trackColor = Color(0xFFF1E4D8),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            )
+            if (data.verdict.isNotBlank()) {
+                Text(data.verdict, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+            if (chosen == null && data.ideas.isNotEmpty()) {
+                Text("Idee in classifica", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                data.ideas.take(5).forEach { i ->
+                    Text("${i.score} · ${i.title} — ${EUR.format(i.monthly)}/mese, ${EUR.format(i.eurHour)}/ora" +
+                        (i.weeksToFirst?.let { ", primo incasso in ${"%.0f".format(it)} sett." } ?: ""),
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+            Row {
+                TextButton(onClick = { onAskAlfred("Ho incassato ") }) { Text("Registra un incasso", color = OrangeDark) }
+                TextButton(onClick = { onAskAlfred("Come sta andando la mia seconda entrata?") }) {
+                    Text("Andamento", color = OrangeDark)
+                }
+            }
         }
     }
 }

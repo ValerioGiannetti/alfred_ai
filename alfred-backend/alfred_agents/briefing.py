@@ -79,6 +79,7 @@ class BriefingBuilder:
             "goals": self._goals(user_id, tz) if kind in ("mattino", "oggi") else self._none(),
             "threads": self._threads(user_id) if kind in ("mattino", "oggi") else self._none(),
             "security": self._security(user_id) if kind == "mattino" else self._none(),
+            "income": self._income(user_id) if kind == "mattino" else self._none(),
         }
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
         for key, res in zip(tasks, results):
@@ -95,6 +96,10 @@ class BriefingBuilder:
     goals = None          # goals.GoalStore (impostato all'avvio): una riga per obiettivo attivo
     threads = None        # threads.ThreadStore: discorsi lasciati a metà
     security = None       # security.Security: riassunto della notte (solo amministratori)
+    income = None         # side_income.IncomeStore: il primo del mese, com'è andata la seconda entrata
+
+    async def _income(self, user_id: str):
+        return await self.income.briefing(user_id) if self.income is not None else None
 
     async def _security(self, user_id: str):
         return await self.security.briefing(user_id) if self.security is not None else None
@@ -343,6 +348,8 @@ def briefing_text(data: dict[str, Any]) -> str:
         if gh:
             lines.append(f"GitHub: {gh['review']} PR da revisionare, {gh['assigned']} issue assegnate"
                          + (", workflow falliti: " + "; ".join(gh["failing"]) if gh["failing"] else ""))
+    if data.get("income"):
+        lines.append(data["income"] + " (una frase, incoraggiante ma onesta)")
     if data.get("security"):
         lines.append(data["security"] + " (dillo in una frase; se ci sono allarmi aperti, mettili per primi)")
     if data.get("goals"):
