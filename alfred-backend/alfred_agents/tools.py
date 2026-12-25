@@ -420,6 +420,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
     from .drive_docs import ANALYZE_TOOLS, LIBRARY_TOOLS, MANAGE_TOOLS
     from .business import conti_startup
     from .business_plans import salva_piano_business
+    from .leads import LEAD_TOOLS
     from .device_control import DEVICE_TOOLS
     from .places import PLACE_TOOLS
     from .week_planner import WEEK_TOOLS
@@ -482,7 +483,7 @@ def build_tools(registry, concierge_handler=None, recipes_client=None, *, google
         "informatica": INFO_TOOLS + [web_search, deep_research, site_crawl],
         "biochimica": BIO_TOOLS + [web_search, deep_research, site_crawl],
         # Business: idea → mercato (fonti) → conti calcolati → cosa serve in Italia (fonti ufficiali) → progetto
-        "business": [conti_startup, salva_piano_business, ex.calc, *KNOWLEDGE_TOOLS, deep_research, site_crawl, *pw.PAPERWORK_TOOLS,
+        "business": [conti_startup, salva_piano_business, *LEAD_TOOLS, ex.calc, *KNOWLEDGE_TOOLS, deep_research, site_crawl, *pw.PAPERWORK_TOOLS,
                      *[t for t in pj.PROJECT_TOOLS if t.name in BUSINESS_PROJECT_TOOLS], *GOAL_TOOLS],
     }
     for name, skill in registry.experts.items():

@@ -120,6 +120,9 @@ object MsgType {
     const val RESEARCH_LIST = "research.list"
     const val RESEARCH_ITEM = "research.item"
     const val RESEARCH_CARD = "research.card"
+    const val LEADS_REQUEST = "leads.request"
+    const val LEADS_UPDATE = "leads.update"
+    const val LEADS_LIST = "leads.list"
     const val THREADS_REQUEST = "threads.request"
     const val THREADS_UPDATE = "threads.update"
     const val THREADS_LIST = "threads.list"
@@ -1715,3 +1718,35 @@ data class ThreadList(val threads: List<ThreadItem> = emptyList())
 
 @Serializable
 data class ThreadRef(val id: Long, val op: String)
+
+// ---------- clienti potenziali (backend leads.py) ----------
+
+@Serializable
+data class LeadItem(
+    val id: Long,
+    val name: String,
+    val category: String = "",
+    val address: String = "",
+    val phone: String = "",
+    val website: String = "",
+    val email: String = "",
+    val contactUrl: String = "",
+    val rating: Double? = null,
+    val reviews: Int? = null,
+    /** 0-100: quanto ha bisogno di quello che vendi */
+    val score: Int = 0,
+    val reasons: List<String> = emptyList(),
+    /** nuovo, da_contattare, contattato, risposto, cliente, scartato */
+    val status: String = "nuovo",
+    val notes: String = "",
+    val offer: String = "altro",
+    val nextAt: Long? = null,
+    val contactedAt: Long? = null,
+    val channel: String = "",
+)
+
+@Serializable
+data class LeadList(val leads: List<LeadItem> = emptyList())
+
+@Serializable
+data class LeadOp(val id: Long, val op: String, val status: String? = null)

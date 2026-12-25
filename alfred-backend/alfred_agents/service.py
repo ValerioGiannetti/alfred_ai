@@ -245,6 +245,7 @@ class AlfredService:
         self.researches = None       # ricerche approfondite (research.py), collegate all'avvio
         self.business_plans = None   # piani di business salvati (business_plans.py)
         self.threads = None          # fili aperti delle conversazioni (threads.py), card «Riprendi»
+        self.leads = None            # clienti potenziali (leads.py), sezione Clienti
         self.thread_tracker = None   # scrive i fili quando un argomento si chiude
         self.files_root = None       # cartella dei file sul server (PROJECTS_DIR)
         self.fcm = fcm
@@ -356,6 +357,8 @@ class AlfredService:
             await self.on_feedback(conn, env)
         elif t in (P.RESEARCH_REQUEST, P.RESEARCH_GET, P.RESEARCH_UPDATE):
             await self.on_research(conn, env)
+        elif t in (P.LEADS_REQUEST, P.LEADS_UPDATE):
+            await self.on_leads(conn, env)
         elif t in (P.THREADS_REQUEST, P.THREADS_UPDATE):
             await self.on_threads(conn, env)
         elif t in (P.BUSINESS_REQUEST, P.BUSINESS_GET, P.BUSINESS_UPDATE):
@@ -1567,6 +1570,42 @@ class AlfredService:
             await self.hub.broadcast(uid, P.envelope(P.RESEARCH_ITEM, ResearchStore.app_item(r, with_report=True)))
         else:
             await conn.send(P.error("Operazione non valida", "bad_request", "research"))
+
+    async def push_leads(self, uid: str) -> None:
+        """Sezione Clienti aggiornata su tutti i dispositivi dell'utente."""
+        if self.leads is None:
+            return
+        from .leads import app_item
+        items = [app_item(x) for x in await self.leads.store.list(uid)]
+        await self.hub.broadcast(uid, P.envelope(P.LEADS_LIST, {"leads": items}))
+
+    async def on_leads(self, conn: Connection, env: dict) -> None:
+        """Sezione Clienti: elenco; cambio di stato, «non contattare», elimina."""
+        if self.leads is None:
+            await conn.send(P.envelope(P.LEADS_LIST, {"leads": []}))
+            return
+        from .leads import STATUSES, app_item
+        uid, p = conn.user.id, env.get("payload") or {}
+        if env["type"] == P.LEADS_UPDATE:
+            try:
+                lid = int(p["id"])
+            except (KeyError, TypeError, ValueError):
+                await conn.send(P.error("Dati non validi", "bad_request", "leads"))
+                return
+            op = p.get("op")
+            if op == "status" and p.get("status") in STATUSES:
+                await self.leads.store.update(uid, lid, p["status"], channel=p.get("channel"))
+            elif op == "block":
+                await self.leads.store.block(uid, lid, "dall'app")
+            elif op == "delete":
+                await self.leads.store.delete(uid, lid)
+            else:
+                await conn.send(P.error("Operazione non valida", "bad_request", "leads"))
+                return
+            await self.push_leads(uid)
+            return
+        items = [app_item(x) for x in await self.leads.store.list(uid)]
+        await conn.send(P.envelope(P.LEADS_LIST, {"leads": items}))
 
     async def push_threads(self, uid: str) -> None:
         """Card «Riprendi» aggiornata su tutti i dispositivi dell'utente."""

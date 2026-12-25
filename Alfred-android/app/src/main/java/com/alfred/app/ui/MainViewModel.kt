@@ -61,6 +61,11 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         if (enabled) repo.syncHealth(force = true) else repo.clearHealth()
     }
 
+    // clienti potenziali (LeadsScreen)
+    val leads = repo.leads
+    fun requestLeads() = repo.requestLeads()
+    fun leadOp(id: Long, op: String, status: String? = null) = repo.leadOp(id, op, status)
+
     // fili aperti: card «Riprendi» in chat
     val threads = repo.threads
     fun closeThread(id: Long, op: String) = repo.closeThread(id, op)

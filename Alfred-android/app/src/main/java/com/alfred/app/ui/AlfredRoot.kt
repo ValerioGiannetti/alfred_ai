@@ -86,6 +86,7 @@ import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.BusinessCenter
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.EditNote
@@ -120,6 +121,7 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector, val
     Projects("projects", "Officina", Icons.Outlined.Build, DestGroup.Knowledge),
     Research("research", "Ricerche", Icons.Outlined.TravelExplore, DestGroup.Knowledge),
     Business("business", "Business", Icons.Outlined.BusinessCenter, DestGroup.Knowledge),
+    Leads("leads", "Clienti", Icons.Outlined.Storefront, DestGroup.Knowledge),
     Goals("goals", "Obiettivi", Icons.Outlined.Flag, DestGroup.Knowledge),
     Settings("settings", "Impostazioni", Icons.Outlined.Settings, DestGroup.Bottom),
 }
@@ -388,6 +390,12 @@ fun AlfredRoot(vm: MainViewModel, deepLink: String? = null, onDeepLinkHandled: (
                 }
                 composable(Dest.Business.route) {
                     com.alfred.app.ui.screens.BusinessScreen(vm, padding, onAskAlfred = { text ->
+                        vm.sendChat(text)
+                        navigateTo(Dest.Chat)
+                    })
+                }
+                composable(Dest.Leads.route) {
+                    com.alfred.app.ui.screens.LeadsScreen(vm, padding, onAskAlfred = { text ->
                         vm.sendChat(text)
                         navigateTo(Dest.Chat)
                     })

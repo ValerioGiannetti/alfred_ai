@@ -36,7 +36,9 @@ CUES: dict[str, re.Pattern] = {
                     r"idea di business", r"idea imprenditorial\w*", r"analisi di mercato", r"ricerca di mercato",
                     r"(?:aprire|avviare|lanciare|fondare|mettere su) (?:un|una|la mia|il mio) (?:attività|azienda|"
                     r"impresa|società|negozio|startup|e-?commerce|business)", r"concorrent\w*", r"\bmvp\b",
-                    r"investitor\w*", r"pitch", r"punto di pareggio", r"break-?even"),
+                    r"investitor\w*", r"pitch", r"punto di pareggio", r"break-?even",
+                    r"\blead\b", r"clienti potenziali", r"potenziali clienti", r"trova(?:mi)? (?:dei |nuovi )?clienti",
+                    r"cercare clienti", r"trovare clienti", r"sezione clienti", r"richiamo per il lead"),
     "agenda": _rx(r"quest[oa] è (?:casa|il (?:mio )?(?:ufficio|lavoro))", r"segna (?:questo|il|la) (?:posto|luogo)",
                   r"\bi miei luoghi\b", r"quando (?:arrivo|esco|torno|entro) (?:a|al|alla|in|dal|dalla|da)\b",
                   r"svegli(?:a|ami|e)\b", r"\btimer\b", r"non disturbar\w*",
