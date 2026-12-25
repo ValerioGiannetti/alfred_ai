@@ -450,6 +450,24 @@ async def build_services():
                                                tz=settings.timezone)
         svc.goal_runner.start()
         stack.push_async_callback(svc.goal_runner.stop)
+        # clienti potenziali (leads.py): ricerca su Google Places, analisi dei siti, sezione Clienti, richiami
+        from alfred_agents import leads as leads_mod
+        leads_http = httpx.AsyncClient(timeout=20)
+        stack.push_async_callback(leads_http.aclose)
+        lead_store = leads_mod.LeadStore(store.db)
+        await lead_store.setup()
+        svc.leads = leads_mod.Leads(lead_store, leads_mod.PlacesSearch(leads_http), leads_http)
+
+        async def _lead_notify(uid, title, text, suggestion=None):
+            pushed = await svc.push(uid, title, text[:180], tag="leads")
+            payload = {"text": f"**{title}**\n{text}", "agent": "Business", "pushed": pushed, "notify": True}
+            if suggestion:
+                payload["suggestion"] = suggestion
+            await svc.hub.broadcast(uid, P.envelope(P.CHAT_REPLY, payload))
+        svc.leads.notify, svc.leads.on_change = _lead_notify, svc.push_leads
+        leads_mod.configure(svc.leads)
+        svc.leads.start()
+        stack.push_async_callback(svc.leads.stop)
         # fili aperti delle conversazioni (threads.py): card «Riprendi», contesto, briefing
         from alfred_agents import threads as threads_mod
         svc.threads = threads_mod.ThreadStore(store.db)
@@ -479,6 +497,11 @@ async def build_services():
                 await svc.goal_runner.on_email(uid, data)
             except Exception:  # noqa: BLE001
                 log.exception("Obiettivi: email non controllata")
+            if svc.leads is not None:              # un cliente potenziale contattato ha risposto?
+                try:
+                    await svc.leads.on_email(uid, data)
+                except Exception:  # noqa: BLE001
+                    log.exception("Lead: email non controllata")
         habits.on_new = _on_new_mail
         devops.on_problem = lambda uid, prob: svc.triggers.emit(uid, "server.problem", {
             "problem": prob, "day": time.strftime("%Y-%m-%d")})

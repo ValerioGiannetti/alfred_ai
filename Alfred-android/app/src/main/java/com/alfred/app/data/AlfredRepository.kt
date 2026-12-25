@@ -770,6 +770,20 @@ class AlfredRepository(
         return sent
     }
 
+    // ---------- clienti potenziali (sezione Clienti) ----------
+
+    private val _leads = MutableStateFlow<List<com.alfred.app.net.LeadItem>?>(null)
+    val leads: StateFlow<List<com.alfred.app.net.LeadItem>?> = _leads.asStateFlow()
+
+    fun requestLeads() { socket.send(Envelope(type = MsgType.LEADS_REQUEST)) }
+
+    /** op: "status" (con status), "block" (non contattare), "delete". */
+    fun leadOp(id: Long, op: String, status: String? = null) {
+        if (!socket.send(Envelope.of(MsgType.LEADS_UPDATE, com.alfred.app.net.LeadOp(id, op, status)))) {
+            scope.launch { _errors.emit("Serve la connessione") }
+        }
+    }
+
     // ---------- fili aperti: card «Riprendi» ----------
 
     private val _threads = MutableStateFlow<List<com.alfred.app.net.ThreadItem>>(emptyList())
@@ -1341,6 +1355,7 @@ class AlfredRepository(
                         agent = "Ricerca", research = r)
                 }
             }
+            MsgType.LEADS_LIST -> env.decodePayload<com.alfred.app.net.LeadList>()?.let { _leads.value = it.leads }
             MsgType.THREADS_LIST -> env.decodePayload<com.alfred.app.net.ThreadList>()?.let { _threads.value = it.threads }
             MsgType.BUSINESS_LIST -> env.decodePayload<com.alfred.app.net.BusinessList>()?.let { l ->
                 _businessPlans.value = l.plans
