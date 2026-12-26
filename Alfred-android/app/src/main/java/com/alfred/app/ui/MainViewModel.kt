@@ -61,6 +61,10 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         if (enabled) repo.syncHealth(force = true) else repo.clearHealth()
     }
 
+    // seconda entrata (BusinessScreen)
+    val income = repo.income
+    fun requestIncome() = repo.requestIncome()
+
     // clienti potenziali (LeadsScreen)
     val leads = repo.leads
     fun requestLeads() = repo.requestLeads()

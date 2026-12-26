@@ -155,6 +155,7 @@ Ognuno ha un `await x.setup()` che crea le sue tabelle se mancano.
 | 47 | `svc.tts = GoogleTTS.from_env(…)` | voce di Alfred generata sul server |
 | 48 | `svc.goals`, `svc.goal_runner.start()` | obiettivi lunghi a passi |
 | 48a | `svc.leads = Leads(LeadStore(store.db), PlacesSearch(http), http)`, `notify = _lead_notify`, `on_change = svc.push_leads`, `.start()` | `leads.py`: clienti potenziali (ricerca su Google Places, analisi dei siti, punteggio, sezione Clienti, richiami); tool `trova_lead`, `lead_*` all'esperto Business ([CLIENTI_LEAD.md](CLIENTI_LEAD.md)) |
+| 48a2 | `svc.income = IncomeStore(store.db)`, `income_mod.configure(svc.income, svc.push_income)`, `briefing.income` | `side_income.py`: seconda entrata (profilo, idee valutate e messe in classifica dal codice, incassi, giudizio); tool `entrata_*` a Business ([SECONDA_ENTRATA.md](SECONDA_ENTRATA.md)) |
 | 48b | `svc.threads = ThreadStore(store.db)`, `svc.thread_tracker = ThreadTracker(…, brain.structured(ThreadNote).ainvoke, on_change=svc.push_threads)`, `.start()` | `threads.py`: fili aperti delle conversazioni (card «Riprendi», contesto, briefing); tool `fili_aperti`, `segna_qui`, `chiudi_filo` ad Alfred ([RIPRENDI_DA_DOVE_ERI.md](RIPRENDI_DA_DOVE_ERI.md)) |
 | 49 | `svc.triggers` + `habits.on_new = _on_new_mail` | regole «quando… allora…»; una mail nuova fa partire avviso, regole, obiettivi e il controllo delle risposte dei lead |
 | 49b | `svc.routine = RoutineMiner(store.db, svc)` + `start()` | `routine_miner.py`: annota i comandi al telefono e i messaggi brevi che chiedi tu (con il luogo, se appena arrivato/uscito); di notte cerca le ripetizioni e propone una regola con la card ([ABITUDINI.md](ABITUDINI.md)) |
@@ -223,6 +224,7 @@ Le voci principali:
 | `shopping.*`, `pantry.*` | `on_shopping`, `on_pantry` | spesa e dispensa (poi `broadcast_family`) |
 | `study.*`, `projects.*`, `documents.*`, `trip.*` | `on_study`, `on_projects`, … | schermate dell'app |
 | `goals.*`, `autonomy.*` | `on_goals`, `on_autonomy` | obiettivi, autorizzazioni, regole |
+| `income.request` | `handle` → `income.app_data` | card «Seconda entrata» nella sezione Business (`push_income` dopo ogni modifica) |
 | `leads.*` | `on_leads` | sezione Clienti: elenco, cambio di stato, «non contattare», elimina (`push_leads` aggiorna tutti i dispositivi) |
 | `threads.*` | `on_threads` | card «Riprendi»: elenco dei fili aperti, «Fatto» / «Non mi interessa» (`push_threads` aggiorna tutti i dispositivi) |
 | `research.*`, `business.*` | `on_research`, `on_business` | ricerche approfondite; piani di business (elenco, piano completo, elimina, «Salva su Drive» con `business_to_drive`) |

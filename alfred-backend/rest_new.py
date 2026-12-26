@@ -468,6 +468,12 @@ async def build_services():
         leads_mod.configure(svc.leads)
         svc.leads.start()
         stack.push_async_callback(svc.leads.stop)
+        # seconda entrata (side_income.py): profilo, idee in classifica, guadagni del mese
+        from alfred_agents import side_income as income_mod
+        svc.income = income_mod.IncomeStore(store.db)
+        await svc.income.setup()
+        income_mod.configure(svc.income, svc.push_income)
+        briefing.income = svc.income
         # fili aperti delle conversazioni (threads.py): card «Riprendi», contesto, briefing
         from alfred_agents import threads as threads_mod
         svc.threads = threads_mod.ThreadStore(store.db)

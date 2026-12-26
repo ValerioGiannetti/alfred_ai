@@ -67,6 +67,7 @@ STUDY_UPDATE = "study.update"
 PROJECTS_REQUEST = "projects.request"
 PROJECTS_UPDATE = "projects.update"
 RESEARCH_REQUEST = "research.request"      # app → server: elenco delle ricerche
+INCOME_REQUEST = "income.request"          # app → server: seconda entrata (side_income.py)
 LEADS_REQUEST = "leads.request"            # app → server: clienti potenziali (leads.py)
 LEADS_UPDATE = "leads.update"              # app → server: {id, op: status|block|delete, status?}
 THREADS_REQUEST = "threads.request"        # app → server: fili aperti («Riprendi», threads.py)
@@ -125,6 +126,7 @@ AUTONOMY_RESULT = "autonomy.result"     # server → client: {ok, message}
 USAGE_DATA = "usage.data"         # server → client: report (totali, per agente, per modello, per giorno)  # server → client: {stage: building|done|failed, projectId, projectTitle, name, title,
                                #   cadId?, version?, parts?, error?}
 RESEARCH_LIST = "research.list"            # server → app: {researches: [...]}
+INCOME_DATA = "income.data"                # server → app: {profile, ideas, months, verdict}
 LEADS_LIST = "leads.list"                  # server → app: {leads: [...]}
 THREADS_LIST = "threads.list"              # server → app: {threads: [{id, title, note, area, updated}]}
 BUSINESS_LIST = "business.list"            # server → app: {plans: [...]}

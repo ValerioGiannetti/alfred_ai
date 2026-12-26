@@ -770,6 +770,13 @@ class AlfredRepository(
         return sent
     }
 
+    // ---------- seconda entrata (card nella sezione Business) ----------
+
+    private val _income = MutableStateFlow<com.alfred.app.net.IncomeData?>(null)
+    val income: StateFlow<com.alfred.app.net.IncomeData?> = _income.asStateFlow()
+
+    fun requestIncome() { socket.send(Envelope(type = MsgType.INCOME_REQUEST)) }
+
     // ---------- clienti potenziali (sezione Clienti) ----------
 
     private val _leads = MutableStateFlow<List<com.alfred.app.net.LeadItem>?>(null)
@@ -1355,6 +1362,7 @@ class AlfredRepository(
                         agent = "Ricerca", research = r)
                 }
             }
+            MsgType.INCOME_DATA -> env.decodePayload<com.alfred.app.net.IncomeData>()?.let { _income.value = it }
             MsgType.LEADS_LIST -> env.decodePayload<com.alfred.app.net.LeadList>()?.let { _leads.value = it.leads }
             MsgType.THREADS_LIST -> env.decodePayload<com.alfred.app.net.ThreadList>()?.let { _threads.value = it.threads }
             MsgType.BUSINESS_LIST -> env.decodePayload<com.alfred.app.net.BusinessList>()?.let { l ->
