@@ -448,7 +448,10 @@ def app_item(lead: dict) -> dict:
 
 
 def line(lead: dict) -> str:
-    bits = [f"n° {lead['id']} {lead['name']}", f"punteggio {lead['score']}", STATUS_LABEL[lead["status"]]]
+    bits = [f"n° {lead['id']} {lead['name']}", f"punteggio {lead['score']}", STATUS_LABEL[lead["status"]],
+            f"☎ {lead['phone']}" if lead.get("phone") else "☎ non su Google"]
+    if lead.get("website"):
+        bits.append(domain(lead["website"]))
     if lead["category"]:
         bits.insert(1, lead["category"])
     out = " · ".join(bits)
@@ -586,7 +589,8 @@ async def trova_lead(cosa: str, dove: str, offerta: str, quanti: int = 10) -> st
     out = [f"Trovate {len(found)} attività per «{cosa}» a {dove}: {len(added)} nuove nella sezione Clienti"
            + (f", {skipped} già presenti o da non contattare" if skipped else "") + "."]
     out += [line(x) for x in added[:10]]
-    out.append("Proponi all'utente i 3 con il punteggio più alto e chiedi quale canale preferisce (telefono, "
+    out.append("Proponi all'utente i 3 con il punteggio più alto, SEMPRE con nome e numero di telefono (☎), e chiedi "
+               "quale canale preferisce (telefono, "
                "LinkedIn, modulo contatti, di persona). Ricorda: email solo a chi ha chiesto informazioni o è cliente.")
     return "\n".join(out)
 
