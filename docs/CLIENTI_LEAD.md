@@ -10,8 +10,11 @@ Chiedi ad Alfred, per esempio: «trovami ristoranti a Roma Nord a cui proporre l
    o un negozio, a che anno è fermo il copyright, l'email e la pagina contatti;
 3. **dà un punteggio da 0 a 100** su quanto hanno bisogno di quello che vendi, con i motivi. Per esempio:
    «niente prenotazione online · molto frequentato (820 recensioni) · sito fermo al 2015»;
-4. **li salva nella nuova sezione «Clienti» dell'app**. Da lì li chiami, apri il sito, chiedi ad Alfred il
-   messaggio, cambi lo stato oppure li segni come «non contattare».
+4. **te li elenca in chat sempre con il numero di telefono** (☎) e il sito. Se Google non ha il numero, lo
+   dice: «☎ non su Google»;
+5. **li salva nella nuova sezione «Clienti» dell'app**, dove il numero è scritto sulla card e si chiama con un
+   tocco. Da lì apri anche il sito, chiedi ad Alfred il messaggio, cambi lo stato oppure li segni come «non
+   contattare».
 
 ## Le email: la regola
 
@@ -63,6 +66,7 @@ nuovo ──► da contattare ──► contattato ──► ha risposto ──�
 | `analyze_site` / `site_signals` | scarica la home (solo indirizzi pubblici, `public_https`; al massimo 600 KB, 10 secondi) e ne ricava i segnali senza usare modelli |
 | `pick_email` | sceglie l'indirizzo generico dello stesso dominio del sito (info@, contatti@…) e scarta le immagini e gli indirizzi finti |
 | `score` | pesi diversi per offerta (`WEIGHTS`): sito, prenotazioni, ecommerce, automazione, app, altro |
+| `line` | la riga di ogni lead in chat: numero, nome, categoria, punteggio, stato, ☎ telefono (o «non su Google»), sito, motivi |
 | `LeadStore` | tabelle `leads`, `lead_log` (cronologia), `lead_blocklist`; doppioni riconosciuti dall'id di Google o dal sito; `by_sender` per le risposte; `due` per richiami e promemoria; `cleanup` |
 | `Leads` | `on_email` (risposte), `tick` ogni ora (richiami, promemoria, pulizia) |
 | Tool dell'esperto Business | `trova_lead`, `lead_elenco`, `lead_scheda`, `lead_aggiorna`, `lead_proponi_email`, `lead_non_contattare` |

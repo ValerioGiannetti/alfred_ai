@@ -2,6 +2,7 @@ package com.alfred.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -199,6 +200,13 @@ private fun LeadCard(
                 Text(l.reasons.take(3).joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 6.dp, end = 10.dp))
             }
+            Text(
+                if (l.phone.isNotBlank()) "☎ ${l.phone}" else "☎ numero non su Google",
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                color = if (l.phone.isNotBlank()) OrangeDark else TextSecondary,
+                modifier = Modifier.padding(top = 4.dp, end = 10.dp)
+                    .then(if (l.phone.isNotBlank()) Modifier.clickable(onClick = onCall) else Modifier),
+            )
             if (l.address.isNotBlank()) {
                 Text(l.address, style = MaterialTheme.typography.bodySmall, color = TextSecondary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, end = 10.dp))

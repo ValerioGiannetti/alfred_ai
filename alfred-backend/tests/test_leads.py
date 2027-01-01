@@ -101,6 +101,7 @@ def test_punteggio_dipende_dall_offerta():
 async def test_trova_salva_ordina_e_niente_doppioni(env):
     out = await L.trova_lead.ainvoke({"cosa": "ristoranti", "dove": "Roma", "offerta": "prenotazioni"})
     assert "3 nuove" in out and "Chiusa" not in out
+    assert "☎ 06 1234567" in out and "trattoriadamario.it" in out and "☎ non su Google" in out   # Pizzeria Bella
     body = json.loads(env.seen[0].content)
     assert body["textQuery"] == "ristoranti Roma" and env.seen[0].headers["X-Goog-Api-Key"] == "k"
     ls = await env.store.list(UID)
@@ -205,7 +206,8 @@ async def test_scheda_elenco_e_app(env):
     mario = next(x for x in await env.store.list(UID) if x["name"] == "Trattoria da Mario")
     scheda = await L.lead_scheda.ainvoke({"numero": mario["id"]})
     assert "06 1234567" in scheda and "non email" in scheda
-    assert "Trattoria" in await L.lead_elenco.ainvoke({})
+    elenco = await L.lead_elenco.ainvoke({})
+    assert "Trattoria" in elenco and "☎ 06 1234567" in elenco
     out, sent = [], []
 
     async def send(e):
